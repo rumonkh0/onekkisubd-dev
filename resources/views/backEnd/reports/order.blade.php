@@ -350,7 +350,7 @@
                         </div>
                         <div class="col-sm-6 text-end">
                             <a href="{{ route('admin.order_report', array_merge(request()->query(), ['print' => 1])) }}" class="btn btn-success me-1"><i class="fe-printer me-1"></i> Print All ({{ $orders->total() }})</a>
-                            <button id="export-excel-button" class="btn btn-info"><i class="fe-download me-1"></i> Export Excel</button>
+                            <a href="{{ route('admin.order_report', array_merge(request()->query(), ['export' => 'excel'])) }}" class="btn btn-info"><i class="fe-download me-1"></i> Export Excel ({{ $orders->total() }})</a>
                         </div>
                     </div>
 

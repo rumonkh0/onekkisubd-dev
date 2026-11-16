@@ -103,6 +103,14 @@ class ReportModuleTest extends TestCase
         $printOrders = $responsePrintAll->viewData('orders');
         $this->assertEquals($printOrders->total(), $printOrders->count());
         $this->assertFalse($printOrders->hasPages());
+
+        // Test export=excel returns downloadable .xls containing full result set
+        $responseExcel = $this->actingAs($this->admin)->get(route('admin.order_report', [
+            'export' => 'excel',
+        ]));
+        $responseExcel->assertOk();
+        $this->assertStringContainsString('application/vnd.ms-excel', $responseExcel->headers->get('content-type'));
+        $this->assertStringContainsString('Total Items Sold:', $responseExcel->getContent());
     }
 
     public function test_order_report_default_includes_delivered_and_completed_orders_sorted_chronologically()

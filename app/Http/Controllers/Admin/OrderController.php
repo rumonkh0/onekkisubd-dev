@@ -856,13 +856,27 @@ class OrderController extends Controller
         $orderedQuery = $query->orderBy('order_details.created_at', 'DESC')
             ->orderBy('order_details.id', 'DESC');
 
-        $perPage = ($request->boolean('print') || $request->input('per_page') === 'all')
+        $isPrint = $request->boolean('print');
+        $isExcel = $request->input('export') === 'excel';
+
+        $perPage = ($isPrint || $isExcel || $request->input('per_page') === 'all')
             ? max((clone $orderedQuery)->count(), 1)
             : 20;
 
         $orders = $orderedQuery->paginate($perPage)->withQueryString();
 
-        $viewName = $request->boolean('print')
+        if ($isExcel) {
+            $filename = 'Order-Report-' . now()->format('Y-m-d') . '.xls';
+            $html = "\xEF\xBB\xBF" . view('backEnd.reports.order_excel', compact('orders', 'users', 'order_statuses', 'totalPurchase', 'total_item', 'total_sales', 'discounts'))->render();
+
+            return response($html, 200, [
+                'Content-Type' => 'application/vnd.ms-excel; charset=UTF-8',
+                'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+                'Cache-Control' => 'max-age=0',
+            ]);
+        }
+
+        $viewName = $isPrint
             ? 'backEnd.reports.order_print'
             : 'backEnd.reports.order';
 
