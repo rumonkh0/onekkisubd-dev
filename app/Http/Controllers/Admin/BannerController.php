@@ -31,46 +31,69 @@ class BannerController extends Controller
             ->get();
         return view('backEnd.banner.create', compact('categories'));
     }
-    private function saveBannerUpload($file, string $prefix, ?string $oldPath = null): string
+    private const DEVICE_PREFIXES = [
+        'image' => 'pc',
+        'tablet_image' => 'tab',
+        'mobile_image' => 'mob',
+    ];
+
+    /**
+     * Handle optional responsive banner uploads without deleting existing files until DB write succeeds.
+     *
+     * @return array{paths: array<string, string|null>, uploaded: array<int, string>, old: array<int, string>}
+     */
+    private function processUploads(Request $request, ?Banner $existing = null): array
     {
-        $uploadPath = 'public/uploads/banner/';
-        if (!File::isDirectory($uploadPath)) {
-            File::makeDirectory($uploadPath, 0775, true);
+        $paths = [];
+        $uploaded = [];
+        $old = [];
+
+        foreach (self::DEVICE_PREFIXES as $field => $prefix) {
+            if ($request->hasFile($field)) {
+                $newPath = Banner::storeUploadedImage($request->file($field), $prefix);
+                $paths[$field] = $newPath;
+                $uploaded[] = $newPath;
+                if ($existing && !empty($existing->$field)) {
+                    $old[] = $existing->$field;
+                }
+            } else {
+                $paths[$field] = $existing ? $existing->$field : null;
+            }
         }
-        $name = time() . '-' . $prefix . '-' . preg_replace('/\s+/', '-', $file->getClientOriginalName());
-        $file->move($uploadPath, $name);
-        if ($oldPath) {
-            File::delete($oldPath);
-        }
-        return $uploadPath . $name;
+
+        return ['paths' => $paths, 'uploaded' => $uploaded, 'old' => $old];
     }
 
     public function store(Request $request)
     {
         $this->validate($request, [
-            'link' => 'required',
-            'image' => 'required',
-            'status' => 'required',
+            'link' => 'required|string',
+            'category_id' => 'required|integer|exists:banner_categories,id',
+            'image' => 'required|image',
+            'tablet_image' => 'nullable|image',
+            'mobile_image' => 'nullable|image',
         ]);
 
-        $input = $request->except(['image', 'tablet_image', 'mobile_image']);
+        $input = $request->only(['link', 'category_id']);
         $input['status'] = $request->status ? 1 : 0;
-        $input['image'] = $this->saveBannerUpload($request->file('image'), 'pc');
-        $input['tablet_image'] = $request->hasFile('tablet_image')
-            ? $this->saveBannerUpload($request->file('tablet_image'), 'tab')
-            : null;
-        $input['mobile_image'] = $request->hasFile('mobile_image')
-            ? $this->saveBannerUpload($request->file('mobile_image'), 'mob')
-            : null;
 
-        Banner::create($input);
+        $files = $this->processUploads($request);
+        $input = array_merge($input, $files['paths']);
+
+        try {
+            Banner::create($input);
+        } catch (\Throwable $e) {
+            Banner::deleteUploadedFiles($files['uploaded']);
+            throw $e;
+        }
+
         Toastr::success('Success', 'Data insert successfully');
         return redirect()->route('banners.index');
     }
 
     public function edit($id)
     {
-        $edit_data = Banner::find($id);
+        $edit_data = Banner::findOrFail($id);
         $categories = BannerCategory::orderByRaw("FIELD(placement, 'hero_slider', 'hero_right_top', 'hero_right_bottom_left', 'hero_right_bottom_right', 'footer_top') = 0, FIELD(placement, 'hero_slider', 'hero_right_top', 'hero_right_bottom_left', 'hero_right_bottom_right', 'footer_top'), id ASC")
             ->select('id', 'name', 'placement')
             ->get();
@@ -80,25 +103,29 @@ class BannerController extends Controller
     public function update(Request $request)
     {
         $this->validate($request, [
-            'link' => 'required',
+            'id' => 'required|integer|exists:banners,id',
+            'link' => 'required|string',
+            'category_id' => 'required|integer|exists:banner_categories,id',
+            'image' => 'nullable|image',
+            'tablet_image' => 'nullable|image',
+            'mobile_image' => 'nullable|image',
         ]);
-        $update_data = Banner::find($request->id);
-        $input = $request->except(['image', 'tablet_image', 'mobile_image']);
 
-        $input['image'] = $request->hasFile('image')
-            ? $this->saveBannerUpload($request->file('image'), 'pc', $update_data->image)
-            : $update_data->image;
-
-        $input['tablet_image'] = $request->hasFile('tablet_image')
-            ? $this->saveBannerUpload($request->file('tablet_image'), 'tab', $update_data->tablet_image)
-            : $update_data->tablet_image;
-
-        $input['mobile_image'] = $request->hasFile('mobile_image')
-            ? $this->saveBannerUpload($request->file('mobile_image'), 'mob', $update_data->mobile_image)
-            : $update_data->mobile_image;
-
+        $update_data = Banner::findOrFail($request->id);
+        $input = $request->only(['link', 'category_id']);
         $input['status'] = $request->status ? 1 : 0;
-        $update_data->update($input);
+
+        $files = $this->processUploads($request, $update_data);
+        $input = array_merge($input, $files['paths']);
+
+        try {
+            $update_data->update($input);
+        } catch (\Throwable $e) {
+            Banner::deleteUploadedFiles($files['uploaded']);
+            throw $e;
+        }
+
+        Banner::deleteUploadedFiles($files['old']);
 
         Toastr::success('Success', 'Data update successfully');
         return redirect()->route('banners.index');
@@ -106,24 +133,33 @@ class BannerController extends Controller
 
     public function inactive(Request $request)
     {
-        $inactive = Banner::find($request->hidden_id);
+        $inactive = Banner::findOrFail($request->hidden_id);
         $inactive->status = 0;
         $inactive->save();
         Toastr::success('Success', 'Data inactive successfully');
         return redirect()->back();
     }
+
     public function active(Request $request)
     {
-        $active = Banner::find($request->hidden_id);
+        $active = Banner::findOrFail($request->hidden_id);
         $active->status = 1;
         $active->save();
         Toastr::success('Success', 'Data active successfully');
         return redirect()->back();
     }
+
     public function destroy(Request $request)
     {
-        $delete_data = Banner::find($request->hidden_id);
+        $delete_data = Banner::findOrFail($request->hidden_id);
+        $filesToDelete = [
+            $delete_data->image,
+            $delete_data->tablet_image,
+            $delete_data->mobile_image,
+        ];
         $delete_data->delete();
+        Banner::deleteUploadedFiles($filesToDelete);
+
         Toastr::success('Success', 'Data delete successfully');
         return redirect()->back();
     }

@@ -2,7 +2,6 @@
 @section('title', 'Banner Create')
 @section('css')
     <link href="{{asset('public/backEnd')}}/assets/libs/select2/css/select2.min.css" rel="stylesheet" type="text/css" />
-    <link href="{{asset('public/backEnd')}}/assets/css/switchery.min.css" rel="stylesheet" type="text/css" />
     <link href="{{asset('public/backEnd')}}/assets/libs/cropper/cropper.min.css" rel="stylesheet" type="text/css" />
 @endsection
 @section('content')
@@ -24,7 +23,7 @@
             <div class="col-lg-8">
                 <div class="card">
                     <div class="card-body">
-                        <form action="{{route('banners.store')}}" method="POST" class=row data-parsley-validate=""
+                        <form action="{{route('banners.store')}}" method="POST" class="row" data-parsley-validate=""
                             enctype="multipart/form-data">
                             @csrf
                             <div class="col-sm-12">
@@ -45,17 +44,15 @@
                                     <label for="category_id" class="form-label">Banner Category / Website Placement *</label>
                                     <select class="form-control select2-multiple @error('category_id') is-invalid @enderror"
                                         name="category_id" id="category_id" data-toggle="select2" data-placeholder="Choose ..." required>
-                                        <optgroup>
-                                            <option value="">Select Placement Category..</option>
-                                            @foreach($categories as $value)
-                                                <option value="{{$value->id}}" data-placement="{{$value->placement}}">
-                                                    {{$value->name}}
-                                                    @if($value->placement && isset(\App\Models\BannerCategory::PLACEMENTS[$value->placement]) && $value->name !== \App\Models\BannerCategory::PLACEMENTS[$value->placement])
-                                                        — [{{ \App\Models\BannerCategory::PLACEMENTS[$value->placement] }}]
-                                                    @endif
-                                                </option>
-                                            @endforeach
-                                        </optgroup>
+                                        <option value="">Select Placement Category..</option>
+                                        @foreach($categories as $value)
+                                            <option value="{{$value->id}}" data-placement="{{$value->placement}}" {{ old('category_id') == $value->id ? 'selected' : '' }}>
+                                                {{$value->name}}
+                                                @if($value->placement && isset(\App\Models\BannerCategory::PLACEMENTS[$value->placement]) && $value->name !== \App\Models\BannerCategory::PLACEMENTS[$value->placement])
+                                                    — [{{ \App\Models\BannerCategory::PLACEMENTS[$value->placement] }}]
+                                                @endif
+                                            </option>
+                                        @endforeach
                                     </select>
                                     @error('category_id')
                                         <span class="invalid-feedback" role="alert">
@@ -79,7 +76,7 @@
                                 <div class="form-group">
                                     <label for="image" class="form-label">PC / Desktop Image * <small class="cropper-dim-hint text-muted" data-for="image" data-default-hint="(Slider: 1080×640 px | Right Top: 770×312 px | Bottom Left/Right: 377×312 px)">(Slider: 1080×640 px | Right Top: 770×312 px | Bottom Left/Right: 377×312 px)</small></label>
                                     <input type="file" class="form-control banner-crop-input @error('image') is-invalid @enderror "
-                                        name="image" accept="image/*" data-placement-source="#category_id" data-device="image" value="{{ old('image') }}" id="image" required="">
+                                        name="image" accept="image/*" data-placement-source="#category_id" data-device="image" id="image" required="">
                                     @error('image')
                                         <span class="invalid-feedback" role="alert">
                                             <strong>{{ $message }}</strong>
@@ -118,7 +115,7 @@
                                 <div class="form-group">
                                     <label for="status" class="d-block">Status</label>
                                     <label class="switch">
-                                        <input type="checkbox" value="1" name="status" checked>
+                                        <input type="checkbox" value="1" name="status" {{ old('_token') ? (old('status') ? 'checked' : '') : 'checked' }}>
                                         <span class="slider round"></span>
                                     </label>
                                     @error('status')
@@ -148,12 +145,5 @@
     <script src="{{asset('public/backEnd/')}}/assets/js/pages/form-validation.init.js"></script>
     <script src="{{asset('public/backEnd/')}}/assets/libs/select2/js/select2.min.js"></script>
     <script src="{{asset('public/backEnd/')}}/assets/js/pages/form-advanced.init.js"></script>
-    <script src="{{asset('public/backEnd/')}}/assets/js/switchery.min.js"></script>
-    <script>
-        $(document).ready(function () {
-            var elem = document.querySelector('.js-switch');
-            var init = new Switchery(elem);
-        });
-    </script>
     @include('backEnd.partials.image_cropper_modal')
 @endsection

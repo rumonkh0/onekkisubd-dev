@@ -216,8 +216,15 @@ class FrontendController extends Controller
                 $query->setRelation('products', $query->products->take(12));
                 return $query;
             });
+
+        $reviews = Review::where('status', 'active')
+            ->with('product:id,name,slug')
+            ->latest('id')
+            ->limit(15)
+            ->get();
+
         //  return $frontcategory;
-        return view('frontEnd.layouts.pages.index', compact('sliders', 'frontcategory', 'hotdeal_top', 'feature_products', 'dealofthe_products', 'new_products', 'hotdeal_bottom', 'homeproducts', 'sliderbottomads', 'footertopads', 'blog'));
+        return view('frontEnd.layouts.pages.index', compact('sliders', 'frontcategory', 'hotdeal_top', 'feature_products', 'dealofthe_products', 'new_products', 'hotdeal_bottom', 'homeproducts', 'sliderbottomads', 'footertopads', 'blog', 'reviews'));
     }
 
     public function shop()
@@ -429,7 +436,7 @@ class FrontendController extends Controller
             $products = $products->concat($otherProducts);
         }
         $shippingcharge = ShippingCharge::where('status', 1)->get();
-        $reviews = Review::where(['product_id' => $details->id, 'status' => 'active'])->get();
+        $reviews = Review::where(['product_id' => $details->id, 'status' => 'active'])->latest('id')->get();
         $productcolors = Productcolor::where('product_id', $details->id)->get();
         // return $productcolors;
         $productsizes = Productsize::where('product_id', $details->id)

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use App\Models\BannerCategory;
 use Toastr;
 class BannerCategoryController extends Controller
@@ -29,11 +30,11 @@ class BannerCategoryController extends Controller
     public function store(Request $request)
     {
         $this->validate($request, [
-            'name' => 'required',
-            'placement' => 'required',
-            'status' => 'required',
+            'name' => 'required|string|max:255',
+            'placement' => ['required', Rule::in(array_keys(BannerCategory::PLACEMENTS))],
         ]);
-        $input = $request->all();
+        $input = $request->only(['name', 'placement']);
+        $input['status'] = $request->status ? 1 : 0;
         BannerCategory::create($input);
         Toastr::success('Success','Data insert successfully');
         return redirect()->route('banner_category.index');
@@ -41,18 +42,19 @@ class BannerCategoryController extends Controller
     
     public function edit($id)
     {
-        $edit_data = BannerCategory::find($id);
+        $edit_data = BannerCategory::findOrFail($id);
         return view('backEnd.banner.category.edit',compact('edit_data'));
     }
     
     public function update(Request $request)
     {
         $this->validate($request, [
-            'name' => 'required',
-            'placement' => 'required',
+            'id' => 'required|integer|exists:banner_categories,id',
+            'name' => 'required|string|max:255',
+            'placement' => ['required', Rule::in(array_keys(BannerCategory::PLACEMENTS))],
         ]);
-        $update_data = BannerCategory::find($request->id);
-        $input = $request->all();
+        $update_data = BannerCategory::findOrFail($request->id);
+        $input = $request->only(['name', 'placement']);
         $input['status'] = $request->status?1:0;
         $update_data->update($input);
 
@@ -62,7 +64,7 @@ class BannerCategoryController extends Controller
  
     public function inactive(Request $request)
     {
-        $inactive = BannerCategory::find($request->hidden_id);
+        $inactive = BannerCategory::findOrFail($request->hidden_id);
         $inactive->status = 0;
         $inactive->save();
         Toastr::success('Success','Data inactive successfully');
@@ -70,7 +72,7 @@ class BannerCategoryController extends Controller
     }
     public function active(Request $request)
     {
-        $active = BannerCategory::find($request->hidden_id);
+        $active = BannerCategory::findOrFail($request->hidden_id);
         $active->status = 1;
         $active->save();
         Toastr::success('Success','Data active successfully');
@@ -78,7 +80,7 @@ class BannerCategoryController extends Controller
     }
     public function destroy(Request $request)
     {
-        $delete_data = BannerCategory::find($request->hidden_id);
+        $delete_data = BannerCategory::findOrFail($request->hidden_id);
         $delete_data->delete();
         Toastr::success('Success','Data delete successfully');
         return redirect()->back();

@@ -2,7 +2,6 @@
 @section('title','Banner Category Create')
 @section('css')
 <link href="{{asset('public/backEnd')}}/assets/libs/select2/css/select2.min.css" rel="stylesheet" type="text/css" />
-<link href="{{asset('public/backEnd')}}/assets/css/switchery.min.css" rel="stylesheet" type="text/css" />
 @endsection
 @section('content')
 <div class="container-fluid">
@@ -23,7 +22,7 @@
     <div class="col-lg-8">
         <div class="card">
             <div class="card-body">
-                <form action="{{route('banner_category.store')}}" method="POST" class=row data-parsley-validate=""  enctype="multipart/form-data">
+                <form action="{{route('banner_category.store')}}" method="POST" class="row" data-parsley-validate="" enctype="multipart/form-data">
                     @csrf
                     <div class="col-sm-12">
                         <div class="form-group mb-3">
@@ -63,7 +62,7 @@
                         <div class="form-group">
                             <label for="status" class="d-block">Status</label>
                             <label class="switch">
-                              <input type="checkbox" value="1" name="status" checked>
+                              <input type="checkbox" value="1" name="status" {{ old('_token') ? (old('status') ? 'checked' : '') : 'checked' }}>
                               <span class="slider round"></span>
                             </label>
                             @error('status')
@@ -93,11 +92,4 @@
 <script src="{{asset('public/backEnd/')}}/assets/js/pages/form-validation.init.js"></script>
 <script src="{{asset('public/backEnd/')}}/assets/libs/select2/js/select2.min.js"></script>
 <script src="{{asset('public/backEnd/')}}/assets/js/pages/form-advanced.init.js"></script>
-<script src="{{asset('public/backEnd/')}}/assets/js/switchery.min.js"></script>
-<script>
-    $(document).ready(function(){
-        var elem = document.querySelector('.js-switch');
-        var init = new Switchery(elem);
-    });
-</script>
 @endsection

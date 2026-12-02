@@ -24,13 +24,22 @@
     <div class="col-lg-12">
         <div class="card">
             <div class="card-body">
-                <form action="{{route('settings.update')}}" method="POST" class=row data-parsley-validate=""  enctype="multipart/form-data">
+                @if ($errors->any())
+                    <div class="alert alert-danger">
+                        <ul class="mb-0">
+                            @foreach ($errors->all() as $error)
+                                <li>{{ $error }}</li>
+                            @endforeach
+                        </ul>
+                    </div>
+                @endif
+                <form action="{{route('settings.update')}}" method="POST" class="row" data-parsley-validate="" enctype="multipart/form-data">
                     @csrf
                     <input type="hidden" name="id" value="{{$edit_data->id}}">
                     <div class="col-sm-6">
                         <div class="form-group mb-3">
                             <label for="name" class="form-label">Name *</label>
-                            <input type="text" class="form-control @error('name') is-invalid @enderror" name="name" value="{{ $edit_data->name}}" id="name" required="">
+                            <input type="text" class="form-control @error('name') is-invalid @enderror" name="name" value="{{ old('name', $edit_data->name) }}" id="name" required="">
                             @error('name')
                                 <span class="invalid-feedback" role="alert">
                                     <strong>{{ $message }}</strong>
@@ -156,7 +165,7 @@
                                         <div class="row align-items-start g-2">
                                             <div class="col-md-3">
                                                 <label class="form-label mb-1">Slide #{{ $loop->iteration }} Click Link (URL)</label>
-                                                <input type="text" class="form-control form-control-sm" name="hero_slides[{{ $slide->id }}][link]" value="{{ $slide->link }}" placeholder="https://onekkisubd.com/product/...">
+                                                <input type="text" class="form-control form-control-sm" name="hero_slides[{{ $slide->id }}][link]" value="{{ old("hero_slides.{$slide->id}.link", $slide->link) }}" placeholder="https://onekkisubd.com/product/...">
                                                 <div class="mt-2 d-flex gap-3">
                                                     <div class="form-check">
                                                         <input class="form-check-input" type="checkbox" name="hero_slides[{{ $slide->id }}][status]" value="1" id="slide_status_{{ $slide->id }}" {{ $slide->status == 1 ? 'checked' : '' }}>
@@ -216,7 +225,7 @@
                                     <div class="row align-items-start g-2">
                                         <div class="col-md-3">
                                             <label class="form-label mb-1"><strong>{{ $slotInfo['title'] }}</strong> Link</label>
-                                            <input type="text" class="form-control form-control-sm" name="hero_promos[{{ $slotIdx }}][link]" value="{{ $promo->link ?? '' }}" placeholder="https://onekkisubd.com/...">
+                                            <input type="text" class="form-control form-control-sm" name="hero_promos[{{ $slotIdx }}][link]" value="{{ old("hero_promos.{$slotIdx}.link", $promo->link ?? '') }}" placeholder="https://onekkisubd.com/...">
                                             <div class="form-check mt-2">
                                                 <input class="form-check-input" type="checkbox" name="hero_promos[{{ $slotIdx }}][status]" value="1" id="promo_status_{{ $slotIdx }}" {{ (!$promo || $promo->status == 1) ? 'checked' : '' }}>
                                                 <label class="form-check-label" for="promo_status_{{ $slotIdx }}">Active</label>

@@ -335,7 +335,7 @@
             var dimText = state.actualW + '×' + state.actualH + ' px';
             var matched = !spec || spec.allowFree || isRatioMatched(state.actualW, state.actualH, spec.ratio);
 
-            if (state.status === 'cropped') {
+            if (state.status === 'cropped' && matched) {
                 $meta.append(
                     $('<span class="badge bg-soft-success text-success align-self-start"></span>')
                         .text('Cropped (' + dimText + ') — Ready to submit')
@@ -824,7 +824,7 @@
                 return;
             }
 
-            var cleanBase = origSrcName.replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9_-]+/g, '-').slice(0, 40) || 'banner';
+            var cleanBase = origSrcName.replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'banner';
             var finalName = cleanBase + '-' + canvas.width + 'x' + canvas.height + '.' + usedExt;
             var croppedFile = new File([blob], finalName, {
                 type: usedMime,

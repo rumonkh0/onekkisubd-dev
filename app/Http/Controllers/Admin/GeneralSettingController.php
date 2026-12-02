@@ -109,7 +109,7 @@ class GeneralSettingController extends Controller
 
     public function edit($id)
     {
-        $edit_data = GeneralSetting::find($id);
+        $edit_data = GeneralSetting::findOrFail($id);
         $heroSlides = Banner::whereHas('category', function ($q) {
             $q->where('placement', 'hero_slider');
         })->orWhere('category_id', 1)->orderBy('id', 'ASC')->get();
@@ -122,26 +122,59 @@ class GeneralSettingController extends Controller
         return view('backEnd.settings.edit', compact('edit_data', 'heroSlides', 'heroPromos'));
     }
 
-    private function uploadHeroBannerFile($file, string $prefix, ?string $oldPath = null): string
+    /**
+     * Save any uploaded responsive banner variants onto a Banner model and persist safely.
+     */
+    private function saveHeroBannerWithUploads(Request $request, Banner $banner, string $inputPrefix, string $filePrefix): void
     {
-        $bannerPath = 'public/uploads/banner/';
-        if (!File::isDirectory($bannerPath)) {
-            File::makeDirectory($bannerPath, 0775, true);
+        $devicePrefixes = [
+            'image' => 'pc',
+            'tablet_image' => 'tab',
+            'mobile_image' => 'mob',
+        ];
+        $uploaded = [];
+        $oldFiles = [];
+
+        foreach ($devicePrefixes as $field => $suffix) {
+            $fileKey = "$inputPrefix.$field";
+            if ($request->hasFile($fileKey)) {
+                $newPath = Banner::storeUploadedImage($request->file($fileKey), "$filePrefix-$suffix");
+                $uploaded[] = $newPath;
+                if (!empty($banner->$field)) {
+                    $oldFiles[] = $banner->$field;
+                }
+                $banner->$field = $newPath;
+            }
         }
-        $name = time() . '-' . $prefix . '-' . preg_replace('/\s+/', '-', $file->getClientOriginalName());
-        $file->move($bannerPath, $name);
-        if ($oldPath) {
-            File::delete($oldPath);
+
+        try {
+            $banner->save();
+        } catch (\Throwable $e) {
+            Banner::deleteUploadedFiles($uploaded);
+            throw $e;
         }
-        return $bannerPath . $name;
+
+        Banner::deleteUploadedFiles($oldFiles);
     }
 
     public function update(Request $request)
     {
         $this->validate($request, [
-            'name' => 'required'
+            'name' => 'required',
+            'hero_slides.*.link' => 'nullable|string',
+            'hero_slides.*.image' => 'nullable|image',
+            'hero_slides.*.tablet_image' => 'nullable|image',
+            'hero_slides.*.mobile_image' => 'nullable|image',
+            'new_hero_slides.*.link' => 'nullable|string',
+            'new_hero_slides.*.image' => 'nullable|image',
+            'new_hero_slides.*.tablet_image' => 'nullable|image',
+            'new_hero_slides.*.mobile_image' => 'nullable|image',
+            'hero_promos.*.link' => 'nullable|string',
+            'hero_promos.*.image' => 'nullable|image',
+            'hero_promos.*.tablet_image' => 'nullable|image',
+            'hero_promos.*.mobile_image' => 'nullable|image',
         ]);
-        $update_data = GeneralSetting::find($request->id);
+        $update_data = GeneralSetting::findOrFail($request->id);
         $input = $request->except(['hero_slides', 'new_hero_slides', 'hero_promos']);
         // new white logo
         $image = $request->file('white_logo');
@@ -219,26 +252,16 @@ class GeneralSettingController extends Controller
                     continue;
                 }
                 if (!empty($slideData['delete'])) {
-                    if ($banner->image) File::delete($banner->image);
-                    if ($banner->tablet_image) File::delete($banner->tablet_image);
-                    if ($banner->mobile_image) File::delete($banner->mobile_image);
+                    $filesToDelete = [$banner->image, $banner->tablet_image, $banner->mobile_image];
                     $banner->delete();
+                    Banner::deleteUploadedFiles($filesToDelete);
                     continue;
                 }
                 $banner->category_id = $heroSliderCategoryId;
-                $banner->link = $slideData['link'] ?? $banner->link;
+                $banner->link = !empty($slideData['link']) ? $slideData['link'] : ($banner->link ?: url('/shop'));
                 $banner->status = !empty($slideData['status']) ? 1 : 0;
 
-                if ($request->hasFile("hero_slides.$slideId.image")) {
-                    $banner->image = $this->uploadHeroBannerFile($request->file("hero_slides.$slideId.image"), "slide-$slideId-pc", $banner->image);
-                }
-                if ($request->hasFile("hero_slides.$slideId.tablet_image")) {
-                    $banner->tablet_image = $this->uploadHeroBannerFile($request->file("hero_slides.$slideId.tablet_image"), "slide-$slideId-tab", $banner->tablet_image);
-                }
-                if ($request->hasFile("hero_slides.$slideId.mobile_image")) {
-                    $banner->mobile_image = $this->uploadHeroBannerFile($request->file("hero_slides.$slideId.mobile_image"), "slide-$slideId-mob", $banner->mobile_image);
-                }
-                $banner->save();
+                $this->saveHeroBannerWithUploads($request, $banner, "hero_slides.$slideId", "slide-$slideId");
             }
         }
 
@@ -248,18 +271,12 @@ class GeneralSettingController extends Controller
                 if (!$request->hasFile("new_hero_slides.$idx.image")) {
                     continue;
                 }
-                Banner::create([
+                $banner = new Banner([
                     'category_id' => $heroSliderCategoryId,
                     'link' => !empty($newSlide['link']) ? $newSlide['link'] : url('/shop'),
-                    'image' => $this->uploadHeroBannerFile($request->file("new_hero_slides.$idx.image"), "newslide-$idx-pc"),
-                    'tablet_image' => $request->hasFile("new_hero_slides.$idx.tablet_image")
-                        ? $this->uploadHeroBannerFile($request->file("new_hero_slides.$idx.tablet_image"), "newslide-$idx-tab")
-                        : null,
-                    'mobile_image' => $request->hasFile("new_hero_slides.$idx.mobile_image")
-                        ? $this->uploadHeroBannerFile($request->file("new_hero_slides.$idx.mobile_image"), "newslide-$idx-mob")
-                        : null,
                     'status' => !empty($newSlide['status']) ? 1 : 0,
                 ]);
+                $this->saveHeroBannerWithUploads($request, $banner, "new_hero_slides.$idx", "newslide-$idx");
             }
         }
 
@@ -277,11 +294,7 @@ class GeneralSettingController extends Controller
                 $bannerId = $promoData['id'] ?? null;
                 $banner = $bannerId ? Banner::find($bannerId) : null;
 
-                $hasPc = $request->hasFile("hero_promos.$slotIdx.image");
-                $hasTab = $request->hasFile("hero_promos.$slotIdx.tablet_image");
-                $hasMob = $request->hasFile("hero_promos.$slotIdx.mobile_image");
-
-                if (!$banner && !$hasPc) {
+                if (!$banner && !$request->hasFile("hero_promos.$slotIdx.image")) {
                     continue;
                 }
 
@@ -290,19 +303,10 @@ class GeneralSettingController extends Controller
                 }
 
                 $banner->category_id = $targetCategoryId;
-                $banner->link = !empty($promoData['link']) ? $promoData['link'] : url('/shop');
+                $banner->link = !empty($promoData['link']) ? $promoData['link'] : ($banner->link ?: url('/shop'));
                 $banner->status = !empty($promoData['status']) ? 1 : 0;
 
-                if ($hasPc) {
-                    $banner->image = $this->uploadHeroBannerFile($request->file("hero_promos.$slotIdx.image"), "promo-$slotIdx-pc", $banner->image);
-                }
-                if ($hasTab) {
-                    $banner->tablet_image = $this->uploadHeroBannerFile($request->file("hero_promos.$slotIdx.tablet_image"), "promo-$slotIdx-tab", $banner->tablet_image);
-                }
-                if ($hasMob) {
-                    $banner->mobile_image = $this->uploadHeroBannerFile($request->file("hero_promos.$slotIdx.mobile_image"), "promo-$slotIdx-mob", $banner->mobile_image);
-                }
-                $banner->save();
+                $this->saveHeroBannerWithUploads($request, $banner, "hero_promos.$slotIdx", "promo-$slotIdx");
             }
         }
 

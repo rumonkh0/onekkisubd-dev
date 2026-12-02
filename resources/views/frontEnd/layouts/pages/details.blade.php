@@ -1038,89 +1038,6 @@
             box-shadow: 0 6px 20px rgba(23, 63, 44, 0.25);
         }
 
-        .tea-review-card {
-            background: #faf8f5;
-            border-radius: 18px;
-            border: 1px solid rgba(216, 183, 124, 0.25);
-            padding: 22px 24px;
-            margin-bottom: 16px;
-            transition: transform 0.2s ease, box-shadow 0.2s ease;
-        }
-        .tea-review-card:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 6px 20px rgba(10, 33, 27, 0.05);
-        }
-        .tea-review-author {
-            display: flex;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 10px 12px;
-            margin-bottom: 10px;
-        }
-        .tea-author-avatar {
-            width: 44px;
-            height: 44px;
-            min-width: 44px;
-            min-height: 44px;
-            flex-shrink: 0;
-            aspect-ratio: 1 / 1;
-            border-radius: 50%;
-            background: var(--tea-dark);
-            color: var(--tea-gold);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-weight: 700;
-            font-size: 16px;
-            overflow: hidden;
-            border: 1px solid var(--tea-border);
-        }
-        .tea-author-avatar img {
-            width: 100%;
-            height: 100%;
-            display: block;
-            object-fit: cover;
-            border-radius: 50%;
-        }
-        .tea-author-info {
-            min-width: 0;
-            flex: 1;
-        }
-        .tea-author-info strong {
-            display: block;
-            font-size: 14.5px;
-            color: var(--tea-dark);
-        }
-        .tea-author-info small {
-            color: var(--tea-muted);
-            font-size: 12px;
-            display: block;
-        }
-        .tea-review-author .tea-stars {
-            flex-shrink: 0;
-        }
-        @media (max-width: 576px) {
-            .tea-review-card {
-                padding: 16px;
-            }
-            .tea-review-author .tea-stars {
-                width: 100%;
-                margin-left: 0 !important;
-                padding-left: 56px;
-            }
-        }
-        .tea-stars i {
-            color: #eab308;
-            margin-right: 2px;
-            font-size: 13px;
-        }
-        .tea-review-text {
-            font-size: 14px;
-            line-height: 1.7;
-            color: #374151;
-            margin-top: 8px;
-        }
-
         .tea-empty-reviews {
             text-align: center;
             padding: 48px 24px;
@@ -1910,41 +1827,11 @@
                 </div>
 
                 @if ($reviews->count() > 0)
-                    <div class="tea-reviews-list">
-                        @foreach ($reviews as $review)
-                            <div class="tea-review-card">
-                                <div class="tea-review-author">
-                                    <div class="tea-author-avatar">
-                                        @if ($review->reviewer_image)
-                                            <img src="{{ asset($review->reviewer_image) }}" alt="{{ $review->name }}">
-                                        @else
-                                            {{ strtoupper(substr($review->name, 0, 1)) }}
-                                        @endif
-                                    </div>
-                                    <div class="tea-author-info">
-                                        <strong>{{ $review->name }}</strong>
-                                        <small><i class="fa-solid fa-circle-check text-success me-1"></i>Verified Buyer • {{ $review->created_at->format('d M, Y') }}</small>
-                                    </div>
-                                    <div class="tea-stars ms-auto">
-                                        {!! str_repeat('<i class="fa-solid fa-star"></i>', $review->ratting) !!}
-                                    </div>
-                                </div>
-                                <p class="tea-review-text">{{ $review->review }}</p>
-                                @php
-                                    $attachmentImages = $review->attachment_images;
-                                @endphp
-                                @if (count($attachmentImages) > 0)
-                                    <div class="tea-review-attachment mt-2 d-flex flex-wrap gap-2">
-                                        @foreach ($attachmentImages as $attImg)
-                                            <a href="{{ asset($attImg) }}" target="_blank">
-                                                <img src="{{ asset($attImg) }}" alt="Review attachment" style="max-height: 110px; border-radius: 8px; border: 1px solid #dee2e6; object-fit: cover;">
-                                            </a>
-                                        @endforeach
-                                    </div>
-                                @endif
-                            </div>
-                        @endforeach
-                    </div>
+                    @include('frontEnd.layouts.partials.review_carousel', [
+                        'reviews' => $reviews,
+                        'carouselId' => 'product-reviews-carousel',
+                        'showProductLink' => false,
+                    ])
                 @else
                     <div class="tea-empty-reviews">
                         <div class="tea-empty-reviews-icon">

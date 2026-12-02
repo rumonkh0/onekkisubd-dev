@@ -23,14 +23,14 @@
     <div class="col-lg-8">
         <div class="card">
             <div class="card-body">
-                <form action="{{route('banners.update')}}" method="POST" class=row data-parsley-validate=""  enctype="multipart/form-data">
+                <form action="{{route('banners.update')}}" method="POST" class="row" data-parsley-validate="" enctype="multipart/form-data">
                     @csrf
                     <input type="hidden" value="{{$edit_data->id}}" name="id">
 
                     <div class="col-sm-12">
                         <div class="form-group mb-3">
                             <label for="link" class="form-label">link *</label>
-                            <input type="text" class="form-control @error('link') is-invalid @enderror" name="link" value="{{$edit_data->link}}" id="link" required="">
+                            <input type="text" class="form-control @error('link') is-invalid @enderror" name="link" value="{{ old('link', $edit_data->link) }}" id="link" required="">
                             @error('link')
                                 <span class="invalid-feedback" role="alert">
                                     <strong>{{ $message }}</strong>
@@ -43,17 +43,15 @@
                         <div class="form-group mb-3">
                             <label for="category_id" class="form-label">Banner Category / Website Placement *</label>
                              <select class="form-control select2-multiple @error('category_id') is-invalid @enderror" name="category_id" id="category_id" data-toggle="select2" data-placeholder="Choose ..." required>
-                                <optgroup>
-                                    <option value="">Select Placement Category..</option>
-                                    @foreach($categories as $value)
-                                    <option value="{{$value->id}}" data-placement="{{$value->placement}}" @if($edit_data->category_id==$value->id)selected @endif>
-                                        {{$value->name}}
-                                        @if($value->placement && isset(\App\Models\BannerCategory::PLACEMENTS[$value->placement]) && $value->name !== \App\Models\BannerCategory::PLACEMENTS[$value->placement])
-                                            — [{{ \App\Models\BannerCategory::PLACEMENTS[$value->placement] }}]
-                                        @endif
-                                    </option>
-                                    @endforeach
-                                </optgroup>
+                                <option value="">Select Placement Category..</option>
+                                @foreach($categories as $value)
+                                <option value="{{$value->id}}" data-placement="{{$value->placement}}" @if(old('category_id', $edit_data->category_id)==$value->id)selected @endif>
+                                    {{$value->name}}
+                                    @if($value->placement && isset(\App\Models\BannerCategory::PLACEMENTS[$value->placement]) && $value->name !== \App\Models\BannerCategory::PLACEMENTS[$value->placement])
+                                        — [{{ \App\Models\BannerCategory::PLACEMENTS[$value->placement] }}]
+                                    @endif
+                                </option>
+                                @endforeach
                             </select>
                             @error('category_id')
                                 <span class="invalid-feedback" role="alert">
@@ -76,7 +74,7 @@
                     <div class="col-sm-12 mb-3">
                         <div class="form-group">
                             <label for="image" class="form-label">PC / Desktop Image * <small class="cropper-dim-hint text-muted" data-for="image" data-default-hint="(Slider: 1080×640 px | Right Top: 770×312 px | Bottom Left/Right: 377×312 px)">(Slider: 1080×640 px | Right Top: 770×312 px | Bottom Left/Right: 377×312 px)</small></label>
-                            <input type="file" class="form-control banner-crop-input @error('image') is-invalid @enderror" accept="image/*" data-placement-source="#category_id" data-device="image" @if($edit_data->image) data-existing-src="{{ asset($edit_data->image) }}" @endif name="image" value="{{ $edit_data->image }}" id="image">
+                            <input type="file" class="form-control banner-crop-input @error('image') is-invalid @enderror" accept="image/*" data-placement-source="#category_id" data-device="image" @if($edit_data->image) data-existing-src="{{ asset($edit_data->image) }}" @endif name="image" id="image">
                             @if($edit_data->image)
                                 <img src="{{asset($edit_data->image)}}" alt="" class="edit-image banner-existing-thumb mt-2" style="max-height: 80px;">
                             @endif
@@ -122,7 +120,7 @@
                         <div class="form-group">
                             <label for="status" class="d-block">Status</label>
                             <label class="switch">
-                              <input type="checkbox" value="1" name="status" @if($edit_data->status==1)checked @endif>
+                              <input type="checkbox" value="1" name="status" @if(old('_token') ? old('status') : $edit_data->status==1)checked @endif>
                               <span class="slider round"></span>
                             </label>
                             @error('status')

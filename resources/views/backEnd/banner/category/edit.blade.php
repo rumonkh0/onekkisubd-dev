@@ -22,13 +22,13 @@
     <div class="col-lg-8">
         <div class="card">
             <div class="card-body">
-                <form action="{{route('banner_category.update')}}" method="POST" class=row data-parsley-validate=""  enctype="multipart/form-data">
+                <form action="{{route('banner_category.update')}}" method="POST" class="row" data-parsley-validate="" enctype="multipart/form-data">
                     @csrf
                     <input type="hidden" value="{{$edit_data->id}}" name="id">
                     <div class="col-sm-12">
                         <div class="form-group mb-3">
                             <label for="name" class="form-label">Category Name *</label>
-                            <input type="text" class="form-control @error('name') is-invalid @enderror" name="name" value="{{ $edit_data->name}}" id="name" required="">
+                            <input type="text" class="form-control @error('name') is-invalid @enderror" name="name" value="{{ old('name', $edit_data->name) }}" id="name" required="">
                             @error('name')
                                 <span class="invalid-feedback" role="alert">
                                     <strong>{{ $message }}</strong>
@@ -43,7 +43,7 @@
                             <select class="form-control @error('placement') is-invalid @enderror" name="placement" id="placement" required="">
                                 <option value="">-- Select Where Banners in This Category Will Appear --</option>
                                 @foreach(\App\Models\BannerCategory::PLACEMENTS as $placementKey => $placementLabel)
-                                    <option value="{{ $placementKey }}" {{ $edit_data->placement === $placementKey ? 'selected' : '' }}>
+                                    <option value="{{ $placementKey }}" {{ old('placement', $edit_data->placement) === $placementKey ? 'selected' : '' }}>
                                         {{ $placementLabel }}
                                     </option>
                                 @endforeach
@@ -63,7 +63,7 @@
                         <div class="form-group">
                             <label for="status" class="d-block">Status</label>
                             <label class="switch">
-                              <input type="checkbox" value="1" name="status" @if($edit_data->status==1)checked @endif>
+                              <input type="checkbox" value="1" name="status" @if(old('_token') ? old('status') : $edit_data->status==1)checked @endif>
                               <span class="slider round"></span>
                             </label>
                             @error('status')

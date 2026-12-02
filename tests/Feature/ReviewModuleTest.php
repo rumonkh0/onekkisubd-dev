@@ -224,13 +224,23 @@ class ReviewModuleTest extends TestCase
         $this->assertNotEquals($custReview->reviewer_image, $custReview->image);
         $this->assertCount(1, $custReview->attachment_images);
 
-        // Check product detail page renders both distinctly
+        // Check product detail page renders both distinctly inside the swipeable carousel
         $detailResponse = $this->get(route('product', $this->product->slug));
         $detailResponse->assertOk();
+        $detailResponse->assertSee('id="product-reviews-carousel"', false);
+        $detailResponse->assertSee('tea-rev-ss-btn', false);
         $detailResponse->assertSee($adminReview->reviewer_image);
         foreach ($adminReview->attachment_images as $att) {
             $detailResponse->assertSee($att);
         }
+
+        // Check home page renders the swipeable review carousel with active reviews & attachments
+        $homeResponse = $this->get(route('home'));
+        $homeResponse->assertOk();
+        $homeResponse->assertSee('id="home-reviews-carousel"', false);
+        $homeResponse->assertSee($adminReview->name);
+        $homeResponse->assertSee($adminReview->reviewer_image);
+        $homeResponse->assertSee($adminReview->attachment_images[0]);
 
         // Clean up created reviews and files via destroy
         $this->actingAs($this->admin)->post(route('reviews.destroy'), ['hidden_id' => $adminReview->id]);

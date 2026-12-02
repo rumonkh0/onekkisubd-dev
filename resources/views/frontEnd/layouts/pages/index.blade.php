@@ -65,12 +65,13 @@
                 display: grid;
                 grid-template-columns: minmax(0, 1fr);
                 gap: 12px;
-                align-items: stretch;
+                align-items: start;
             }
             @media (min-width: 1024px) {
                 .bento-hero-grid {
-                    grid-template-columns: 7fr 5fr;
+                    grid-template-columns: 1080fr 770fr;
                     gap: 16px;
+                    align-items: start;
                 }
             }
             .bento-slider-box {
@@ -89,16 +90,12 @@
             }
             @media (min-width: 1024px) {
                 .bento-slider-box {
-                    aspect-ratio: auto;
-                    height: 580px;
-                }
-            }
-            @media (min-width: 1280px) {
-                .bento-slider-box {
-                    height: 640px;
+                    aspect-ratio: 1080 / 640;
                 }
             }
             .claude-theme .bento-slider-track {
+                position: absolute !important;
+                inset: 0 !important;
                 display: flex !important;
                 width: 100% !important;
                 height: 100% !important;
@@ -129,7 +126,7 @@
                 display: grid;
                 grid-template-columns: repeat(2, minmax(0, 1fr));
                 gap: 12px;
-                height: 100%;
+                align-content: start;
             }
             @media (min-width: 1024px) {
                 .bento-promo-grid {
@@ -152,10 +149,12 @@
             .bento-promo-top {
                 grid-column: 1 / -1;
                 aspect-ratio: 750 / 286;
+                width: 100%;
             }
             .bento-promo-bottom {
                 grid-column: span 1;
                 aspect-ratio: 365 / 286;
+                width: 100%;
             }
             @media (min-width: 768px) and (max-width: 1023px) {
                 .bento-promo-top {
@@ -166,16 +165,11 @@
                 }
             }
             @media (min-width: 1024px) {
-                .bento-promo-top,
-                .bento-promo-bottom {
-                    aspect-ratio: auto;
-                    height: 282px;
+                .bento-promo-top {
+                    aspect-ratio: 770 / 312;
                 }
-            }
-            @media (min-width: 1280px) {
-                .bento-promo-top,
                 .bento-promo-bottom {
-                    height: 312px;
+                    aspect-ratio: 377 / 312;
                 }
             }
             .claude-theme .bento-nav-btn {
@@ -1548,6 +1542,35 @@
                 </div>
             </div>
         </section>
+
+        <!-- ==========================================================================
+                         SECTION 7: CUSTOMER REVIEWS CAROUSEL
+                         ========================================================================== -->
+        @if(isset($reviews) && $reviews->count() > 0)
+            <section id="customer-reviews" class="relative overflow-hidden bg-cream py-14 lg:py-16 border-t border-tea-100/70">
+                <div class="relative mx-auto max-w-[1400px] px-4 sm:px-6">
+                    <div class="mb-8 text-center">
+                        <div class="flex items-center justify-center gap-4">
+                            <span class="h-px w-14 bg-tea-600/60"></span>
+                            <span class="text-[11px] font-semibold tracking-[0.35em] text-tea-900 uppercase">Verified Voices</span>
+                            <span class="h-px w-14 bg-tea-600/60"></span>
+                        </div>
+                        <h2 class="mt-2 font-serif text-3xl font-bold text-tea-950 sm:text-4xl">
+                            Customer <span class="text-tea-700">Reviews</span>
+                        </h2>
+                        <p class="mt-2 text-xs text-tea-800/80 sm:text-sm">
+                            আমাদের সম্মানিত গ্রাহকদের বাস্তব অভিজ্ঞতা ও মতামত
+                        </p>
+                    </div>
+
+                    @include('frontEnd.layouts.partials.review_carousel', [
+                        'reviews' => $reviews,
+                        'carouselId' => 'home-reviews-carousel',
+                        'showProductLink' => true,
+                    ])
+                </div>
+            </section>
+        @endif
 
     </div>
 
