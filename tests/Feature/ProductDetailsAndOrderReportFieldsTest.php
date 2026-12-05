@@ -61,7 +61,7 @@ class ProductDetailsAndOrderReportFieldsTest extends TestCase
         $editRes->assertSee('value="1000"', false);
     }
 
-    public function test_single_product_details_page_shows_four_key_fields_and_compact_short_description()
+    public function test_single_product_details_page_has_compact_short_description_and_no_extra_spec_grid()
     {
         $category = Category::firstOrCreate(['name' => 'Details Cat'], ['slug' => 'details-cat-' . uniqid(), 'status' => 1]);
         $shipping = ShippingCharge::where('status', 1)->first();
@@ -84,17 +84,42 @@ class ProductDetailsAndOrderReportFieldsTest extends TestCase
 
         $response = $this->get(route('product', $product->slug));
         $response->assertOk();
-        $response->assertSee('Product Code');
-        $response->assertSee('TEA-999');
-        $response->assertSee('Discount');
-        $response->assertSee('৳300');
-        $response->assertSee('Discounted Sale Price');
-        $response->assertSee('৳1,000');
-        $response->assertSee('Delivery Fee');
-        $response->assertSee('৳' . number_format($shipping->amount, 0));
+        $response->assertSee('Product Code: TEA-999');
+        $response->assertSee('id="save_amount">300<', false);
+        $response->assertDontSee('tea-product-specs-grid', false);
         $response->assertSee('tea-short-des-body', false);
         $response->assertSee('shortDesToggleBtn', false);
         $response->assertSee('আরও দেখুন');
+    }
+
+    public function test_checkout_summary_shows_product_discount_for_discounted_items()
+    {
+        $category = Category::firstOrCreate(['name' => 'Checkout Discount Cat'], ['slug' => 'checkout-disc-' . uniqid(), 'status' => 1]);
+        $product = Product::create([
+            'name' => 'Royal Green Tea + Roselle Combo ' . uniqid(),
+            'slug' => 'royal-roselle-combo-' . uniqid(),
+            'product_code' => '1110',
+            'category_id' => $category->id,
+            'purchase_price' => 600,
+            'old_price' => 1300,
+            'new_price' => 1000,
+            'stock' => 20,
+            'description' => 'Combo',
+            'type' => 0,
+            'status' => 1,
+        ]);
+
+        $this->get('/add-to-cart/' . $product->id . '/1')->assertOk();
+
+        $checkoutRes = $this->get(route('customer.checkout'));
+        $checkoutRes->assertOk();
+        $checkoutRes->assertSee('রেগুলার মূল্য');
+        $checkoutRes->assertSee('1,300');
+        $checkoutRes->assertSee('প্রোডাক্ট ডিসকাউন্ট');
+        $checkoutRes->assertSee('300');
+        $checkoutRes->assertSee('সাবটোটাল');
+        $checkoutRes->assertSee('1,000');
+        $checkoutRes->assertSee('ডিসকাউন্ট পাচ্ছেন!');
     }
 
     public function test_order_report_web_excel_and_print_include_four_new_columns_and_accurate_totals()

@@ -522,50 +522,6 @@
             border: 1px solid rgba(22, 101, 52, 0.25);
         }
 
-        /* 4-Field Key Info Grid (Product Code, Discount, Discounted Sale Price, Delivery Fee) */
-        .tea-product-specs-grid {
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 8px;
-            margin-bottom: 14px;
-        }
-        .tea-spec-card {
-            background: #faf8f5;
-            border: 1px solid var(--tea-border);
-            border-radius: 10px;
-            padding: 8px 11px;
-            display: flex;
-            flex-direction: column;
-            gap: 2px;
-        }
-        .tea-spec-label {
-            font-size: 11px;
-            font-weight: 600;
-            color: var(--tea-muted);
-            text-transform: uppercase;
-            letter-spacing: 0.3px;
-            line-height: 1.2;
-        }
-        .tea-spec-value {
-            font-size: 13.5px;
-            font-weight: 700;
-            color: var(--tea-dark);
-            line-height: 1.3;
-            word-break: break-word;
-        }
-        .tea-spec-sub {
-            font-size: 10.5px;
-            font-weight: 500;
-            color: var(--tea-muted);
-            display: block;
-        }
-        .tea-spec-value.is-discount {
-            color: #166534;
-        }
-        .tea-spec-value.is-sale {
-            color: var(--tea-dark);
-        }
-
         /* Compact Short Description / Sensory Highlights */
         .tea-short-des {
             background: #ffffff;
@@ -1676,44 +1632,6 @@
                             </span>
                         </div>
 
-                        <!-- 4-Field Key Info Summary -->
-                        @php
-                            $deliveryMin = $shippingcharge->count() > 0 ? $shippingcharge->min('amount') : null;
-                            $deliveryMax = $shippingcharge->count() > 0 ? $shippingcharge->max('amount') : null;
-                        @endphp
-                        <div class="tea-product-specs-grid">
-                            <div class="tea-spec-card">
-                                <span class="tea-spec-label">Product Code</span>
-                                <span class="tea-spec-value">{{ $details->product_code ?: 'N/A' }}</span>
-                            </div>
-                            <div class="tea-spec-card">
-                                <span class="tea-spec-label">Discount</span>
-                                <span class="tea-spec-value is-discount" id="spec_discount">৳{{ number_format($initDiscount, 0) }}</span>
-                            </div>
-                            <div class="tea-spec-card">
-                                <span class="tea-spec-label">Discounted Sale Price</span>
-                                <span class="tea-spec-value is-sale" id="spec_discounted_price">৳{{ number_format($initSale, 0) }}</span>
-                            </div>
-                            <div class="tea-spec-card">
-                                <span class="tea-spec-label">Delivery Fee</span>
-                                @if ($shippingcharge->count() === 1)
-                                    <span class="tea-spec-value">৳{{ number_format($shippingcharge->first()->amount, 0) }}</span>
-                                    <span class="tea-spec-sub">{{ $shippingcharge->first()->name }}</span>
-                                @elseif ($shippingcharge->count() > 1)
-                                    <span class="tea-spec-value">
-                                        @if ($deliveryMin == $deliveryMax)
-                                            ৳{{ number_format($deliveryMin, 0) }}
-                                        @else
-                                            ৳{{ number_format($deliveryMin, 0) }} – ৳{{ number_format($deliveryMax, 0) }}
-                                        @endif
-                                    </span>
-                                    <span class="tea-spec-sub">{{ $shippingcharge->map(fn($c) => $c->name . ': ৳' . number_format($c->amount, 0))->implode(' • ') }}</span>
-                                @else
-                                    <span class="tea-spec-value">চেকআউটে নির্ধারিত</span>
-                                @endif
-                            </div>
-                        </div>
-
                         <!-- Compact Short Description / Highlights -->
                         @if (isset($details->short_des) && (!empty(trim(strip_tags($details->short_des))) || str_contains($details->short_des, '<img')))
                             <div class="tea-short-des">
@@ -2155,17 +2073,11 @@
                 box.classList.add('d-none');
             }
         }
-        function setprice(delp, regp, disc) {
+        function setprice(delp, regp) {
             delp = parseFloat(delp) || 0;
             regp = parseFloat(regp) || 0;
-            var explicitDisc = parseFloat(disc);
-            var discountVal = (!isNaN(explicitDisc) && explicitDisc > 0)
-                ? Math.round(explicitDisc)
-                : (delp > regp ? Math.round(delp - regp) : 0);
 
             $('#regp').text(regp);
-            $('#spec_discounted_price').text('৳' + Math.round(regp).toLocaleString('en-US'));
-            $('#spec_discount').text('৳' + discountVal.toLocaleString('en-US'));
 
             if (delp > regp) {
                 var save = Math.round(delp - regp);

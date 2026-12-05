@@ -1,9 +1,9 @@
 @php
-    $subtotal = Cart::instance('shopping')->subtotal();
-    $subtotal = str_replace(',', '', $subtotal);
-    $subtotal = str_replace('.00', '', $subtotal);
-    $shipping = Session::get('shipping') ? Session::get('shipping') : 0;
-    $discount = Session::get('discount') ? Session::get('discount') : 0;
+    $subtotal = (float) str_replace([',', '.00'], '', Cart::instance('shopping')->subtotal());
+    $shipping = (float) (Session::get('shipping') ? Session::get('shipping') : 0);
+    $discount = (float) (Session::get('discount') ? Session::get('discount') : 0);
+    $regularSubtotal = 0;
+    $productDiscountTotal = 0;
 @endphp
 
 <!-- Products Table -->
@@ -31,6 +31,12 @@
                 } else {
                     $available_stock = $single_stock_quantity;
                 }
+
+                $itemUnitPrice = (float) $value->price;
+                $itemOldPrice = (float) ($value->options->old_price ?? ($single_product ? $single_product->old_price : 0));
+                $itemRegularPrice = $itemOldPrice > $itemUnitPrice ? $itemOldPrice : $itemUnitPrice;
+                $productDiscountTotal += ($itemRegularPrice - $itemUnitPrice) * (int) $value->qty;
+                $regularSubtotal += $itemRegularPrice * (int) $value->qty;
             @endphp
             <tr>
                 <td>
@@ -61,7 +67,12 @@
                     </div>
                 </td>
                 <td class="text-end tea-price-col">
-                    <span class="font-bengali">৳</span> {{ number_format($value->price, 0) }}
+                    <span class="font-bengali">৳</span> {{ number_format($itemUnitPrice, 0) }}
+                    @if ($itemOldPrice > $itemUnitPrice)
+                        <div class="text-muted text-decoration-line-through" style="font-size: 11px;">
+                            <span class="font-bengali">৳</span> {{ number_format($itemOldPrice, 0) }}
+                        </div>
+                    @endif
                 </td>
                 <td class="text-end tea-total-col">
                     <strong><span class="font-bengali">৳</span> {{ number_format($value->price * $value->qty, 0) }}</strong>
@@ -86,12 +97,22 @@
 
 <!-- Price Breakdown Totals -->
 <div class="tea-clean-summary-breakdown">
+    @if ($productDiscountTotal > 0)
+        <div class="tea-clean-summary-line">
+            <span class="tea-summary-label">রেগুলার মূল্য</span>
+            <span class="tea-summary-value text-muted text-decoration-line-through"><span class="font-bengali">৳</span> {{ number_format($regularSubtotal, 0) }}</span>
+        </div>
+        <div class="tea-clean-summary-line text-success">
+            <span class="tea-summary-label">প্রোডাক্ট ডিসকাউন্ট</span>
+            <span class="tea-summary-value">- <span class="font-bengali">৳</span> {{ number_format($productDiscountTotal, 0) }}</span>
+        </div>
+    @endif
     <div class="tea-clean-summary-line">
         <span class="tea-summary-label">সাবটোটাল</span>
         <span id="net_total" class="tea-summary-value"><span class="font-bengali">৳</span> {{ number_format($subtotal, 0) }}</span>
     </div>
     <div class="tea-clean-summary-line text-success">
-        <span class="tea-summary-label">ডিসকাউন্ট</span>
+        <span class="tea-summary-label">{{ $productDiscountTotal > 0 ? 'কুপন ডিসকাউন্ট' : 'ডিসকাউন্ট' }}</span>
         <span id="discount_amount" class="tea-summary-value">- <span class="font-bengali">৳</span> <strong id="discount">{{ number_format($discount, 0) }}</strong></span>
     </div>
     <div class="tea-clean-summary-line">
@@ -104,6 +125,11 @@
             <span class="font-bengali">৳</span> <strong>{{ number_format($subtotal + $shipping - $discount, 0) }}</strong>
         </span>
     </div>
+    @if ($productDiscountTotal + $discount > 0)
+        <div class="mt-2 px-3 py-2 rounded-3 text-success text-center" style="background: #ecfdf5; border: 1px dashed #86efac; font-size: 12.5px; font-weight: 600;">
+            এই অর্ডারে আপনি মোট <span class="font-bengali">৳</span> {{ number_format($productDiscountTotal + $discount, 0) }} ডিসকাউন্ট পাচ্ছেন!
+        </div>
+    @endif
 </div>
 
 <script>
