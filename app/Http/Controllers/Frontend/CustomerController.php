@@ -32,6 +32,9 @@ use Cart;
 use Mail;
 use Str;
 use DB;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
 
@@ -345,15 +348,18 @@ class CustomerController extends Controller
         $bkash_gateway = PaymentGateway::where(['status' => 1, 'type' => 'bkash'])->first();
         $shurjopay_gateway = PaymentGateway::where(['status' => 1, 'type' => 'shurjopay'])->first();
         $cities = District::select('district')->distinct()->pluck('district');
-        Session::put('shipping', $select_charge->amount);
+        $orderToken = Str::uuid()->toString();
+        Session::put('shipping', $select_charge ? $select_charge->amount : 0);
         return view('frontEnd.layouts.customer.checkout', compact(
             'customer',
             'shippingcharge',
             'bkash_gateway',
             'shurjopay_gateway',
-            'cities'
+            'cities',
+            'orderToken'
         ));
     }
+
     public function order_save(Request $request)
     {
         $this->validate($request, [
@@ -362,188 +368,127 @@ class CustomerController extends Controller
             'address' => 'required',
             'area' => 'required',
         ]);
-        if (Cart::instance('shopping')->count() <= 0) {
-            Toastr::error('Your shopping empty', 'Failed!');
-            return redirect()->back();
-        }
 
-        $subtotal = Cart::instance('shopping')->subtotal();
-        $subtotal = str_replace(',', '', $subtotal);
-        $discount = (float) (Session::get('discount') ?? $request->discount ?? 0);
-        $couponId = $request->couponId ?? Session::get('coupon_id');
-        if ($couponId && $discount <= 0) {
-            $appliedCoupon = Coupon::find($couponId);
-            if ($appliedCoupon && $appliedCoupon->count > 0 && \Carbon\Carbon::parse($appliedCoupon->validity)->endOfDay()->isFuture()) {
-                if ($appliedCoupon->coupon_type == 2) {
-                    $discount = round(($subtotal / 100) * $appliedCoupon->amount);
-                } else {
-                    $discount = round(min($appliedCoupon->amount, $subtotal));
+        $orderToken = trim((string) $request->input('order_token', ''));
+
+        $result = $this->runWithOrderDeduplication(
+            $orderToken,
+            function () use ($request) {
+                if (Cart::instance('shopping')->count() <= 0) {
+                    Toastr::error('Your shopping empty', 'Failed!');
+                    return redirect()->back();
                 }
-            }
-        }
-        if ($discount > $subtotal) {
-            $discount = $subtotal;
-        }
-        $shipping_area  = ShippingCharge::where('id', $request->area)->first();
-        $shippingfee  = $shipping_area ? $shipping_area->amount : (Session::get('shipping') ? Session::get('shipping') : 0);
-        if (Auth::guard('customer')->user()) {
-            $customer_id = Auth::guard('customer')->user()->id;
-        } else {
-            $exits_customer = Customer::where('phone', $request->phone)->select('phone', 'id')->first();
-            if ($exits_customer) {
-                $customer_id = $exits_customer->id;
-            } else {
 
-                $password = rand(111111, 999999);
-                $store              = new Customer();
-                $store->name        = $request->name;
-                $store->slug        = $request->name;
-                $store->phone       = $request->phone;
-                $store->password    = bcrypt($password);
-                $store->verify      = 1;
-                $store->status      = 'active';
-                $store->save();
-                $customer_id = $store->id;
-            }
-        }
-
-
-        // order data save
-        $order                   = new Order();
-        $order->invoice_id       = rand(11111, 99999);
-        $order->amount           = ($subtotal + $shippingfee) - $discount;
-        $order->discount         = $discount ? $discount : 0;
-        $order->shipping_charge  = $shippingfee;
-        $order->paid_partial_payment_amount  = $request->paid_partial_payment_amount;
-        $order->customer_id      = $customer_id;
-        $order->order_status     = 1;
-        $order->note             = $request->note;
-        $order->city             = $request->city;
-        $order->postal_code      = $request->postal_code;
-        $order->save();
-
-        // shipping data save
-        $shipping              =   new Shipping();
-        $shipping->order_id    =   $order->id;
-        $shipping->customer_id =   $customer_id;
-        $shipping->name        =   $request->name;
-        $shipping->phone       =   $request->phone;
-        $shipping->address     =   $request->address;
-        $shipping->area        =   $shipping_area->name;
-        $shipping->postal_code =   $request->postal_code;
-        $shipping->save();
-
-        // payment data save
-        $payment                 = new Payment();
-        $payment->order_id       = $order->id;
-        $payment->customer_id    = $customer_id;
-        $payment->payment_method = $request->payment_method;
-        $payment->amount         = $order->amount;
-        $payment->payment_status = 'pending';
-        $payment->save();
-
-        // order details data save
-        foreach (Cart::instance('shopping')->content() as $cart) {
-            $order_size = $cart->options->product_size ? $cart->options->product_size : $request->product_size;
-
-            $order_details                  =   new OrderDetails();
-            $order_details->order_id        =   $order->id;
-            $order_details->product_id      =   $cart->id;
-            $order_details->product_name    =   $cart->name;
-            $order_details->purchase_price  =   $cart->options->purchase_price;
-            $order_details->product_color   =   $cart->options->product_color ? $cart->options->product_color : $request->product_color;
-            $order_details->product_size    =   $cart->options->product_size ? $cart->options->product_size : $request->product_size;
-            $order_details->sale_price      =   $cart->price;
-            $order_details->qty             =   $cart->qty;
-            $order_details->save();
-
-            $item_size = $cart->options->product_size ? $cart->options->product_size : $request->product_size;
-            if (!empty($item_size)) {
-                Productsize::where('product_id', $cart->id)->where('size', $item_size)->decrement('quantity', $cart->qty);
-            }
-            Product::where('id', $cart->id)->decrement('stock', $cart->qty);
-
-        }
-
-        // Cart::instance('shopping')->destroy();
-
-        if ($couponId) {
-            $coupon = Coupon::find($couponId);
-            if ($coupon) {
-                CouponUser::create([
-                    'customer_id' => $customer_id,
-                    'coupon_id' => $coupon->id,
-                    'created_at' => Carbon::now(),
-                ]);
-
-                if ($coupon->count > 0) {
-                    $coupon->decrement('count', 1);
+                return $this->buildCheckoutOrderFingerprint($request);
+            },
+            function () use ($request) {
+                $subtotal = (float) str_replace(',', '', Cart::instance('shopping')->subtotal());
+                $discount = (float) (Session::get('discount') ?? $request->discount ?? 0);
+                $couponId = $request->couponId ?? Session::get('coupon_id');
+                if ($couponId && $discount <= 0) {
+                    $appliedCoupon = Coupon::find($couponId);
+                    if ($appliedCoupon && $appliedCoupon->count > 0 && Carbon::parse($appliedCoupon->validity)->endOfDay()->isFuture()) {
+                        if ($appliedCoupon->coupon_type == 2) {
+                            $discount = round(($subtotal / 100) * $appliedCoupon->amount);
+                        } else {
+                            $discount = round(min($appliedCoupon->amount, $subtotal));
+                        }
+                    }
                 }
+                if ($discount > $subtotal) {
+                    $discount = $subtotal;
+                }
+
+                $shipping_area = ShippingCharge::where('id', $request->area)->first();
+                $shippingfee = $shipping_area ? $shipping_area->amount : (Session::get('shipping') ? Session::get('shipping') : 0);
+                $customer_id = $this->resolveOrCreateOrderCustomerId($request);
+
+                // order data save
+                $order = new Order();
+                $order->invoice_id = rand(11111, 99999);
+                $order->amount = ($subtotal + $shippingfee) - $discount;
+                $order->discount = $discount ? $discount : 0;
+                $order->shipping_charge = $shippingfee;
+                $order->paid_partial_payment_amount = $request->paid_partial_payment_amount;
+                $order->customer_id = $customer_id;
+                $order->order_status = 1;
+                $order->note = $request->note;
+                $order->city = $request->city;
+                $order->postal_code = $request->postal_code;
+                $order->save();
+
+                // shipping data save
+                $shipping = new Shipping();
+                $shipping->order_id = $order->id;
+                $shipping->customer_id = $customer_id;
+                $shipping->name = $request->name;
+                $shipping->phone = $request->phone;
+                $shipping->address = $request->address;
+                $shipping->area = $shipping_area ? $shipping_area->name : '';
+                $shipping->postal_code = $request->postal_code;
+                $shipping->save();
+
+                // payment data save
+                $payment = new Payment();
+                $payment->order_id = $order->id;
+                $payment->customer_id = $customer_id;
+                $payment->payment_method = $request->payment_method ?: 'Cash On Delivery';
+                $payment->amount = $order->amount;
+                $payment->payment_status = 'pending';
+                $payment->save();
+
+                // order details data save
+                foreach (Cart::instance('shopping')->content() as $cart) {
+                    $item_color = $cart->options->product_color ? $cart->options->product_color : $request->product_color;
+                    $item_size = $cart->options->product_size ? $cart->options->product_size : $request->product_size;
+
+                    $order_details = new OrderDetails();
+                    $order_details->order_id = $order->id;
+                    $order_details->product_id = $cart->id;
+                    $order_details->product_name = $cart->name;
+                    $order_details->purchase_price = $cart->options->purchase_price ?? 0;
+                    $order_details->product_color = $item_color;
+                    $order_details->product_size = $item_size;
+                    $order_details->sale_price = $cart->price;
+                    $order_details->qty = $cart->qty;
+                    $order_details->save();
+
+                    if (!empty($item_size)) {
+                        Productsize::where('product_id', $cart->id)->where('size', $item_size)->decrement('quantity', $cart->qty);
+                    }
+                    Product::where('id', $cart->id)->decrement('stock', $cart->qty);
+                }
+
+                if ($couponId) {
+                    $coupon = Coupon::find($couponId);
+                    if ($coupon) {
+                        CouponUser::create([
+                            'customer_id' => $customer_id,
+                            'coupon_id' => $coupon->id,
+                            'created_at' => Carbon::now(),
+                        ]);
+
+                        if ($coupon->count > 0) {
+                            $coupon->decrement('count', 1);
+                        }
+                    }
+                }
+
+                return $order;
             }
-        }
-        Session::forget(['discount', 'coupon_id', 'coupon_code']);
-        Toastr::success('Thanks, Your order place successfully', 'Success!');
-        $site_setting = GeneralSetting::where('status', 1)->first();
-        $sms_gateway = SmsGateway::where(['status' => 1, 'order' => '1'])->first();
-        if($sms_gateway) {
-            $url = "$sms_gateway->url";
-            $data = [
-                "api_key" => "$sms_gateway->api_key",
-                "contacts" => $request->phone,
-                "type" => 'text',
-                "senderid" => "$sms_gateway->serderid",
-                "msg" => "Dear $request->name!\r\nYour order has been successfully placed. check your customer panel on our website to know more about your order. Thank you for using $site_setting->name"
-            ];
-            $ch = curl_init();
-            curl_setopt($ch, CURLOPT_URL, $url);
-            curl_setopt($ch, CURLOPT_POST, 1);
-            curl_setopt($ch, CURLOPT_POSTFIELDS, $data);
-            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-            $response = curl_exec($ch);
-            curl_close($ch);
+        );
+
+        if ($result instanceof RedirectResponse) {
+            return $result;
         }
 
-        if (isset($password)) {
-            $note = "Your account password: $password";
-        } else {
-            $note = '';
+        $order = $result['order'];
+        if ($result['created']) {
+            Toastr::success('Thanks, Your order place successfully', 'Success!');
+            $this->sendOrderSmsNotification($request);
         }
 
-
-        if ($request->payment_method == 'bkash') {
-            // return redirect('/bkash/checkout-url/create?order_id=' . $order->id);
-
-            if($request->paid_partial_payment_amount){
-                $payment_amount = $request->paid_partial_payment_amount;
-            }else{
-                $payment_amount = $order->amount;
-            }
-            return redirect()->route('bkash-create-payment', ['order_id' => $order->id, 'amount' => $payment_amount, 'invoice_id' => $order->invoice_id]);
-
-        } elseif ($request->payment_method == 'shurjopay') {
-            $info = array(
-                'currency' => "BDT",
-                'amount' => $order->amount,
-                'order_id' => uniqid(),
-                'discsount_amount' => 0,
-                'disc_percent' => 0,
-                'client_ip' => $request->ip(),
-                'customer_name' =>  $request->name,
-                'customer_phone' => $request->phone,
-                'email' => "customer@gmail.com",
-                'customer_address' => $request->address,
-                'customer_city' => $request->area,
-                'customer_state' => $request->area,
-                'customer_postcode' => "1212",
-                'customer_country' => "BD",
-                'value1' => $order->id
-            );
-            $shurjopay_service = new ShurjopayController();
-            return $shurjopay_service->checkout($info);
-        } else {
-            return redirect('customer/order-success/' . $order->id);
-        }
+        return $this->redirectAfterCheckoutOrder($order, $request);
     }
 
     public function landingpageorder_save(Request $request)
@@ -553,90 +498,348 @@ class CustomerController extends Controller
             'phone' => 'required',
             'address' => 'required',
         ]);
-        // return $request;
 
-        $subtotal = $request->subtotal;
-        $shippingfee  = $request->shipping;
-        $shipping_area  = ShippingCharge::where('amount', $shippingfee)->first();
-        if (Auth::guard('customer')->user()) {
-            $customer_id = Auth::guard('customer')->user()->id;
-        } else {
-            $exits_customer = Customer::where('phone', $request->phone)->select('phone', 'id')->first();
-            if ($exits_customer) {
-                $customer_id = $exits_customer->id;
-            } else {
+        $orderToken = trim((string) $request->input('order_token', ''));
 
-                $password = rand(111111, 999999);
-                $store              = new Customer();
-                $store->name        = $request->name;
-                $store->slug        = $request->name;
-                $store->phone       = $request->phone;
-                $store->password    = bcrypt($password);
-                $store->verify      = 1;
-                $store->status      = 'active';
-                $store->save();
-                $customer_id = $store->id;
+        $result = $this->runWithOrderDeduplication(
+            $orderToken,
+            function () use ($request) {
+                $product = Product::find($request->product_id);
+                if (!$product) {
+                    Toastr::error('Product not found', 'Failed!');
+                    return redirect()->back();
+                }
+
+                return $this->buildLandingOrderFingerprint($request);
+            },
+            function () use ($request) {
+                $product = Product::find($request->product_id);
+                if (!$product) {
+                    Toastr::error('Product not found', 'Failed!');
+                    return redirect()->back();
+                }
+
+                $subtotal = (float) $request->subtotal;
+                $shippingfee = (float) $request->shipping;
+                $shipping_area = ShippingCharge::where('amount', $shippingfee)->first();
+                $customer_id = $this->resolveOrCreateOrderCustomerId($request);
+
+                // order data save
+                $order = new Order();
+                $order->invoice_id = rand(11111, 99999);
+                $order->amount = $subtotal + $shippingfee;
+                $order->discount = 0;
+                $order->shipping_charge = $shippingfee;
+                $order->customer_id = $customer_id;
+                $order->order_status = 1;
+                $order->postal_code = $request->postal_code;
+                $order->save();
+
+                // shipping data save
+                $shipping = new Shipping();
+                $shipping->order_id = $order->id;
+                $shipping->customer_id = $customer_id;
+                $shipping->name = $request->name;
+                $shipping->phone = $request->phone;
+                $shipping->address = $request->address;
+                $shipping->area = $shipping_area ? $shipping_area->name : '';
+                $shipping->postal_code = $request->postal_code;
+                $shipping->save();
+
+                // payment data save
+                $payment = new Payment();
+                $payment->order_id = $order->id;
+                $payment->customer_id = $customer_id;
+                $payment->payment_method = 'Cash On Delivery';
+                $payment->amount = $order->amount;
+                $payment->payment_status = 'pending';
+                $payment->save();
+
+                $qty = max(1, (int) ($request->quantity ?: 1));
+                $unitSalePrice = $request->product_price ?: (($qty > 0 && $subtotal) ? ($subtotal / $qty) : ($product->new_price ?? 0));
+                $order_details = new OrderDetails();
+                $order_details->order_id = $order->id;
+                $order_details->product_id = $product->id;
+                $order_details->product_name = $product->name;
+                $order_details->purchase_price = $product->purchase_price ?: 0;
+                $order_details->product_color = $request->color;
+                $order_details->product_size = $request->package;
+                $order_details->sale_price = $unitSalePrice;
+                $order_details->qty = $qty;
+                $order_details->save();
+
+                if (!empty($request->package)) {
+                    Productsize::where('product_id', $product->id)->where('size', $request->package)->decrement('quantity', $qty);
+                }
+                Product::where('id', $product->id)->decrement('stock', $qty);
+
+                return $order;
             }
+        );
+
+        if ($result instanceof RedirectResponse) {
+            return $result;
         }
 
+        $order = $result['order'];
+        if ($result['created']) {
+            Toastr::success('Thanks, Your order place successfully', 'Success!');
+        }
 
-        // order data save
-        $order                   = new Order();
-        $order->invoice_id       = rand(11111, 99999);
-        $order->amount           = ($subtotal + $shippingfee) ;
-        $order->discount         = 0;
-        $order->shipping_charge  = $shippingfee;
-        $order->customer_id      = $customer_id;
-        $order->order_status     = 1;
-        $order->postal_code      = $request->postal_code;
-        $order->save();
-
-        // shipping data save
-        $shipping              =   new Shipping();
-        $shipping->order_id    =   $order->id;
-        $shipping->customer_id =   $customer_id;
-        $shipping->name        =   $request->name;
-        $shipping->phone       =   $request->phone;
-        $shipping->address     =   $request->address;
-        $shipping->area        =   $shipping_area->name;
-        $shipping->postal_code =   $request->postal_code;
-        $shipping->save();
-
-        // payment data save
-        $payment                 = new Payment();
-        $payment->order_id       = $order->id;
-        $payment->customer_id    = $customer_id;
-        $payment->payment_method = 'Cash On Delivery';
-        $payment->amount         = $order->amount;
-        $payment->payment_status = 'pending';
-        $payment->save();
-
-        // order details data save
-        // foreach (Cart::instance('shopping')->content() as $cart) {
-            $product = Product::find($request->product_id);
-            $qty = max(1, (int) ($request->quantity ?: 1));
-            $unitSalePrice = $request->product_price ?: (($qty > 0 && $request->subtotal) ? ($request->subtotal / $qty) : ($product->new_price ?? 0));
-            $order_details                  =   new OrderDetails();
-            $order_details->order_id        =   $order->id;
-            $order_details->product_id      =   $product->id;
-            $order_details->product_name    =   $product->name;
-            $order_details->purchase_price  =   $product->purchase_price ?: 0;
-            $order_details->product_color   =   $request->color;
-            $order_details->product_size    =   $request->package;
-            $order_details->sale_price      =   $unitSalePrice;
-            $order_details->qty             =   $qty;
-            $order_details->save();
-            if (!empty($request->package)) {
-                Productsize::where('product_id', $product->id)->where('size', $request->package)->decrement('quantity', $request->quantity);
-            }
-            Product::where('id', $product->id)->decrement('stock', $request->quantity);
-        // }
-
-
-        // return back()->with('success', 'Your order place successfully');
-        
         return redirect('customer/order-success/' . $order->id);
-        Toastr::success('Thanks, Your order place successfully', 'Success!');
+    }
+
+    /**
+     * Execute order creation with cache-backed token and payload deduplication locks.
+     */
+    private function runWithOrderDeduplication(string $orderToken, callable $buildFingerprint, callable $createOrder)
+    {
+        $tokenCacheKey = $orderToken !== '' ? $this->orderTokenCacheKey($orderToken) : null;
+
+        if ($tokenCacheKey && ($existingOrder = $this->findCachedOrder($tokenCacheKey))) {
+            $this->clearCheckoutSessionState();
+            return ['order' => $existingOrder, 'created' => false];
+        }
+
+        $executeLocked = function () use ($tokenCacheKey, $buildFingerprint, $createOrder) {
+            if ($tokenCacheKey && ($existingOrder = $this->findCachedOrder($tokenCacheKey))) {
+                $this->clearCheckoutSessionState();
+                return ['order' => $existingOrder, 'created' => false];
+            }
+
+            $fingerprint = $buildFingerprint();
+            if ($fingerprint instanceof RedirectResponse) {
+                return $fingerprint;
+            }
+
+            $fpCacheKey = 'order_recent_fp_' . $fingerprint;
+            $fpLockKey = 'order_lock_fp_' . $fingerprint;
+
+            return Cache::lock($fpLockKey, 15)->block(10, function () use ($tokenCacheKey, $fpCacheKey, $createOrder) {
+                if ($existingOrder = $this->findCachedOrder($fpCacheKey)) {
+                    if ($tokenCacheKey) {
+                        Cache::put($tokenCacheKey, $existingOrder->id, now()->addMinutes(15));
+                    }
+                    $this->clearCheckoutSessionState();
+                    return ['order' => $existingOrder, 'created' => false];
+                }
+
+                $order = DB::transaction(function () use ($createOrder) {
+                    return $createOrder();
+                });
+
+                if ($order instanceof RedirectResponse) {
+                    return $order;
+                }
+
+                Cache::put($fpCacheKey, $order->id, now()->addSeconds(15));
+                if ($tokenCacheKey) {
+                    Cache::put($tokenCacheKey, $order->id, now()->addMinutes(15));
+                }
+                $this->clearCheckoutSessionState();
+
+                return ['order' => $order, 'created' => true];
+            });
+        };
+
+        try {
+            if ($tokenCacheKey) {
+                return Cache::lock('order_lock_token_' . sha1($orderToken), 15)->block(10, $executeLocked);
+            }
+            return $executeLocked();
+        } catch (LockTimeoutException $e) {
+            if ($tokenCacheKey && ($existingOrder = $this->findCachedOrder($tokenCacheKey))) {
+                $this->clearCheckoutSessionState();
+                return ['order' => $existingOrder, 'created' => false];
+            }
+            Toastr::warning('আপনার অর্ডারটি প্রসেস হচ্ছে, অনুগ্রহ করে একটু অপেক্ষা করুন।', 'Notice');
+            return redirect()->back();
+        }
+    }
+
+    /**
+     * Build the cache key for a rendered form order token.
+     */
+    private function orderTokenCacheKey(string $token): string
+    {
+        return 'order_submit_token_' . sha1($token);
+    }
+
+    /**
+     * Fetch a previously persisted order referenced by a cache key.
+     */
+    private function findCachedOrder(string $cacheKey): ?Order
+    {
+        $orderId = Cache::get($cacheKey);
+        return $orderId ? Order::find($orderId) : null;
+    }
+
+    /**
+     * Clear cart and applied coupon state after an order is persisted.
+     */
+    private function clearCheckoutSessionState(): void
+    {
+        Cart::instance('shopping')->destroy();
+        Session::forget(['discount', 'coupon_id', 'coupon_code']);
+    }
+
+    /**
+     * Normalize phone numbers for consistent duplicate detection across formats.
+     */
+    private function normalizeOrderPhone(?string $phone): string
+    {
+        $digits = preg_replace('/[^0-9]/', '', (string) $phone);
+        if (str_starts_with($digits, '88') && strlen($digits) === 13) {
+            $digits = substr($digits, 2);
+        }
+        return $digits;
+    }
+
+    /**
+     * Build a deterministic fingerprint for the current checkout cart submission.
+     */
+    private function buildCheckoutOrderFingerprint(Request $request): string
+    {
+        $cartItems = [];
+        foreach (Cart::instance('shopping')->content() as $cart) {
+            $cartItems[] = implode(':', [
+                $cart->id,
+                $cart->qty,
+                $cart->price,
+                (string) ($cart->options->product_size ?? ''),
+                (string) ($cart->options->product_color ?? ''),
+            ]);
+        }
+        sort($cartItems);
+
+        return sha1(json_encode([
+            'checkout',
+            $this->normalizeOrderPhone($request->phone),
+            trim((string) $request->address),
+            (string) $request->area,
+            (string) ($request->payment_method ?? ''),
+            $cartItems,
+        ]));
+    }
+
+    /**
+     * Build a deterministic fingerprint for a campaign landing page order submission.
+     */
+    private function buildLandingOrderFingerprint(Request $request): string
+    {
+        return sha1(json_encode([
+            'landing',
+            $this->normalizeOrderPhone($request->phone),
+            trim((string) $request->address),
+            (string) $request->product_id,
+            (string) max(1, (int) ($request->quantity ?: 1)),
+            (string) $request->package,
+            (string) $request->color,
+            (string) $request->subtotal,
+            (string) $request->shipping,
+        ]));
+    }
+
+    /**
+     * Resolve the logged-in customer or match/create a guest customer by phone.
+     */
+    private function resolveOrCreateOrderCustomerId(Request $request): int
+    {
+        if (Auth::guard('customer')->user()) {
+            return (int) Auth::guard('customer')->user()->id;
+        }
+
+        $exits_customer = Customer::where('phone', $request->phone)->select('phone', 'id')->first();
+        if ($exits_customer) {
+            return (int) $exits_customer->id;
+        }
+
+        $password = rand(111111, 999999);
+        $store = new Customer();
+        $store->name = $request->name;
+        $store->slug = $request->name;
+        $store->phone = $request->phone;
+        $store->password = bcrypt($password);
+        $store->verify = 1;
+        $store->status = 'active';
+        $store->save();
+
+        return (int) $store->id;
+    }
+
+    /**
+     * Send an SMS order confirmation with bounded cURL timeouts outside unit tests.
+     */
+    private function sendOrderSmsNotification(Request $request): void
+    {
+        if (app()->runningUnitTests()) {
+            return;
+        }
+
+        $site_setting = GeneralSetting::where('status', 1)->first();
+        $sms_gateway = SmsGateway::where(['status' => 1, 'order' => '1'])->first();
+        if (!$sms_gateway) {
+            return;
+        }
+
+        $siteName = $site_setting ? $site_setting->name : config('app.name');
+        $url = "$sms_gateway->url";
+        $data = [
+            "api_key" => "$sms_gateway->api_key",
+            "contacts" => $request->phone,
+            "type" => 'text',
+            "senderid" => "$sms_gateway->serderid",
+            "msg" => "Dear $request->name!\r\nYour order has been successfully placed. check your customer panel on our website to know more about your order. Thank you for using $siteName"
+        ];
+        $ch = curl_init();
+        curl_setopt($ch, CURLOPT_URL, $url);
+        curl_setopt($ch, CURLOPT_POST, 1);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, $data);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 8);
+        curl_exec($ch);
+        curl_close($ch);
+    }
+
+    /**
+     * Redirect the customer to the configured payment gateway or order confirmation page.
+     */
+    private function redirectAfterCheckoutOrder(Order $order, Request $request)
+    {
+        if ($request->payment_method == 'bkash') {
+            $payment_amount = $request->paid_partial_payment_amount ?: $order->amount;
+            return redirect()->route('bkash-create-payment', [
+                'order_id' => $order->id,
+                'amount' => $payment_amount,
+                'invoice_id' => $order->invoice_id,
+            ]);
+        }
+
+        if ($request->payment_method == 'shurjopay') {
+            $info = [
+                'currency' => "BDT",
+                'amount' => $order->amount,
+                'order_id' => uniqid(),
+                'discsount_amount' => 0,
+                'disc_percent' => 0,
+                'client_ip' => $request->ip(),
+                'customer_name' => $request->name,
+                'customer_phone' => $request->phone,
+                'email' => "customer@gmail.com",
+                'customer_address' => $request->address,
+                'customer_city' => $request->area,
+                'customer_state' => $request->area,
+                'customer_postcode' => "1212",
+                'customer_country' => "BD",
+                'value1' => $order->id,
+            ];
+            $shurjopay_service = new ShurjopayController();
+            return $shurjopay_service->checkout($info);
+        }
+
+        return redirect('customer/order-success/' . $order->id);
     }
 
     public function orders()

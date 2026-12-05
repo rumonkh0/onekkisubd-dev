@@ -1919,6 +1919,7 @@
 
             <form action="{{ route('landingpage.ordersave') }}" method="POST" id="checkout_form">
                 @csrf
+                <input type="hidden" name="order_token" value="{{ $orderToken ?? \Illuminate\Support\Str::uuid()->toString() }}" />
                 <div class="camp-checkout-grid">
                     <!-- Left: Customer Information & Delivery Area -->
                     <div>
@@ -2276,6 +2277,41 @@
 
             // Run initial calculation
             recalculateTotals();
+
+            // Prevent duplicate submissions on campaign order form
+            var campaignSubmitting = false;
+            var $campSubmitBtn = $('#checkout_form .camp-submit-btn');
+            var originalCampBtnHtml = $campSubmitBtn.html();
+
+            window.addEventListener('pageshow', function(event) {
+                if (event.persisted) {
+                    campaignSubmitting = false;
+                    $campSubmitBtn.prop('disabled', false).html(originalCampBtnHtml);
+                }
+            });
+
+            $campSubmitBtn.on('click', function(e) {
+                if (campaignSubmitting) {
+                    e.preventDefault();
+                    return false;
+                }
+                var form = document.getElementById('checkout_form');
+                if (form && !form.checkValidity()) {
+                    form.reportValidity();
+                    e.preventDefault();
+                    return false;
+                }
+            });
+
+            $('#checkout_form').on('submit', function(e) {
+                if (campaignSubmitting) {
+                    e.preventDefault();
+                    return false;
+                }
+                campaignSubmitting = true;
+                $campSubmitBtn.prop('disabled', true);
+                $campSubmitBtn.find('span').first().text('অর্ডার প্রসেস হচ্ছে...');
+            });
         });
     </script>
 </body>

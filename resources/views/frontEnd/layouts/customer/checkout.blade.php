@@ -894,6 +894,7 @@
             <div class="col-lg-7 col-md-12 order-lg-1 order-2">
                 <form action="{{ route('customer.ordersave') }}" method="POST" id="checkout_order_form">
                     @csrf
+                    <input type="hidden" name="order_token" value="{{ $orderToken ?? \Illuminate\Support\Str::uuid()->toString() }}">
                     <input type="hidden" name="paid_partial_payment_amount" value="{{ $partial_payment }}">
                     <input type="hidden" id="hidden_couponId" name="couponId" value="{{ Session::get('coupon_id') ?? '' }}">
                     <input type="hidden" id="hidden_coupon" name="discount" value="{{ Session::get('discount') ?? '0' }}">
@@ -1249,7 +1250,13 @@
 </script>
 
 <script>
+    var checkoutOrderSubmitting = false;
+
     function checkStockState() {
+        if (checkoutOrderSubmitting) {
+            $('.order_place').prop('disabled', true);
+            return;
+        }
         if ($('.cart_qty .bg-danger').length > 0) {
             $('.order_place').prop('disabled', true);
         } else {
@@ -1366,23 +1373,22 @@
             $(this).val(val);
         });
 
-        // Ensure Place Order button validates and submits reliably with GTM
-        var orderSubmitting = false;
-        $('#checkout_order_form').on('submit', function(e) {
-            if (orderSubmitting) return;
-            orderSubmitting = true;
+        var $placeOrderBtn = $('#Checkout_orderPlace');
+        var originalOrderBtnHtml = $placeOrderBtn.html();
 
-            var form = this;
-            setTimeout(function() {
-                try {
-                    HTMLFormElement.prototype.submit.call(form);
-                } catch (err) {
-                    form.submit();
-                }
-            }, 1200);
+        window.addEventListener('pageshow', function(event) {
+            if (event.persisted) {
+                checkoutOrderSubmitting = false;
+                $placeOrderBtn.html(originalOrderBtnHtml);
+                checkStockState();
+            }
         });
 
         $('#Checkout_orderPlace').on('click', function(e) {
+            if (checkoutOrderSubmitting) {
+                e.preventDefault();
+                return false;
+            }
             var form = document.getElementById('checkout_order_form');
             if (!form) return;
 
@@ -1391,6 +1397,17 @@
                 e.preventDefault();
                 return false;
             }
+        });
+
+        // Prevent duplicate form submissions while waiting for server response
+        $('#checkout_order_form').on('submit', function(e) {
+            if (checkoutOrderSubmitting) {
+                e.preventDefault();
+                return false;
+            }
+            checkoutOrderSubmitting = true;
+            $placeOrderBtn.prop('disabled', true);
+            $placeOrderBtn.find('span').text('অর্ডার প্রসেস হচ্ছে...');
         });
     });
 </script>
