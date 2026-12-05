@@ -522,21 +522,109 @@
             border: 1px solid rgba(22, 101, 52, 0.25);
         }
 
-        /* Short Description / Sensory Highlights */
+        /* 4-Field Key Info Grid (Product Code, Discount, Discounted Sale Price, Delivery Fee) */
+        .tea-product-specs-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 8px;
+            margin-bottom: 14px;
+        }
+        .tea-spec-card {
+            background: #faf8f5;
+            border: 1px solid var(--tea-border);
+            border-radius: 10px;
+            padding: 8px 11px;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+        .tea-spec-label {
+            font-size: 11px;
+            font-weight: 600;
+            color: var(--tea-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.3px;
+            line-height: 1.2;
+        }
+        .tea-spec-value {
+            font-size: 13.5px;
+            font-weight: 700;
+            color: var(--tea-dark);
+            line-height: 1.3;
+            word-break: break-word;
+        }
+        .tea-spec-sub {
+            font-size: 10.5px;
+            font-weight: 500;
+            color: var(--tea-muted);
+            display: block;
+        }
+        .tea-spec-value.is-discount {
+            color: #166534;
+        }
+        .tea-spec-value.is-sale {
+            color: var(--tea-dark);
+        }
+
+        /* Compact Short Description / Sensory Highlights */
         .tea-short-des {
             background: #ffffff;
             border-left: 3px solid var(--tea-gold);
-            padding: 14px 18px;
-            border-radius: 0 12px 12px 0;
-            margin-bottom: 24px;
-            font-size: 13.5px;
-            line-height: 1.7;
+            padding: 10px 14px;
+            border-radius: 0 10px 10px 0;
+            margin-bottom: 16px;
+            font-size: 13px;
+            line-height: 1.55;
             color: #374151;
             font-family: var(--font-bn);
-            box-shadow: 0 2px 10px rgba(10, 33, 27, 0.02);
+            box-shadow: 0 2px 8px rgba(10, 33, 27, 0.02);
             border-top: 1px solid rgba(216, 183, 124, 0.15);
             border-right: 1px solid rgba(216, 183, 124, 0.15);
             border-bottom: 1px solid rgba(216, 183, 124, 0.15);
+        }
+        .tea-short-des-body {
+            position: relative;
+            max-height: 4.8em;
+            overflow: hidden;
+            transition: max-height 0.25s ease;
+        }
+        .tea-short-des-body.is-collapsible:not(.is-expanded)::after {
+            content: '';
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            height: 22px;
+            background: linear-gradient(to bottom, rgba(255, 255, 255, 0), #ffffff);
+            pointer-events: none;
+        }
+        .tea-short-des-body.is-expanded {
+            max-height: none;
+        }
+        .tea-short-des-body p,
+        .tea-short-des-body ul,
+        .tea-short-des-body ol {
+            margin-bottom: 4px;
+        }
+        .tea-short-des-body p:last-child,
+        .tea-short-des-body ul:last-child,
+        .tea-short-des-body ol:last-child {
+            margin-bottom: 0;
+        }
+        .tea-short-des-toggle {
+            background: none;
+            border: 0;
+            padding: 3px 0 0;
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--tea-green, #173f2c);
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }
+        .tea-short-des-toggle:hover {
+            text-decoration: underline;
         }
 
         /* Selector Sections */
@@ -1414,10 +1502,14 @@
                 <div class="col-lg-6 col-md-12">
                     <div class="tea-gallery-wrap">
                         @php
-                            $initRegular = $productsizes->count() > 0 ? $productsizes[0]->RegularPrice : $details->old_price;
-                            $initSale = $productsizes->count() > 0 ? $productsizes[0]->SalePrice : $details->new_price;
+                            $firstSize = $productsizes->count() > 0 ? $productsizes[0] : null;
+                            $initRegular = (float) ($firstSize ? $firstSize->RegularPrice : ($details->old_price ?? 0));
+                            $initSale = (float) ($firstSize ? $firstSize->SalePrice : ($details->new_price ?? 0));
                             $hasDiscount = !empty($initRegular) && ($initRegular > $initSale);
                             $initSave = $hasDiscount ? ($initRegular - $initSale) : 0;
+                            $initDiscount = ($firstSize && isset($firstSize->Discount) && $firstSize->Discount > 0)
+                                ? (float) $firstSize->Discount
+                                : $initSave;
                             $initPercent = $hasDiscount ? round((($initRegular - $initSale) * 100) / $initRegular) : 0;
                         @endphp
 
@@ -1514,7 +1606,7 @@
                                     {{ $details->category->name }}
                                 </span>
                             @endif
-                            <span class="tea-sku-pill">SKU: {{ $details->product_code }}</span>
+                            <span class="tea-sku-pill">Product Code: {{ $details->product_code ?: 'N/A' }}</span>
                             <span class="tea-stock-pill">
                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
                                 In Stock
@@ -1584,10 +1676,53 @@
                             </span>
                         </div>
 
-                        <!-- Short Description / Highlights -->
-                        @if (isset($details->short_des) && !empty($details->short_des))
+                        <!-- 4-Field Key Info Summary -->
+                        @php
+                            $deliveryMin = $shippingcharge->count() > 0 ? $shippingcharge->min('amount') : null;
+                            $deliveryMax = $shippingcharge->count() > 0 ? $shippingcharge->max('amount') : null;
+                        @endphp
+                        <div class="tea-product-specs-grid">
+                            <div class="tea-spec-card">
+                                <span class="tea-spec-label">Product Code</span>
+                                <span class="tea-spec-value">{{ $details->product_code ?: 'N/A' }}</span>
+                            </div>
+                            <div class="tea-spec-card">
+                                <span class="tea-spec-label">Discount</span>
+                                <span class="tea-spec-value is-discount" id="spec_discount">৳{{ number_format($initDiscount, 0) }}</span>
+                            </div>
+                            <div class="tea-spec-card">
+                                <span class="tea-spec-label">Discounted Sale Price</span>
+                                <span class="tea-spec-value is-sale" id="spec_discounted_price">৳{{ number_format($initSale, 0) }}</span>
+                            </div>
+                            <div class="tea-spec-card">
+                                <span class="tea-spec-label">Delivery Fee</span>
+                                @if ($shippingcharge->count() === 1)
+                                    <span class="tea-spec-value">৳{{ number_format($shippingcharge->first()->amount, 0) }}</span>
+                                    <span class="tea-spec-sub">{{ $shippingcharge->first()->name }}</span>
+                                @elseif ($shippingcharge->count() > 1)
+                                    <span class="tea-spec-value">
+                                        @if ($deliveryMin == $deliveryMax)
+                                            ৳{{ number_format($deliveryMin, 0) }}
+                                        @else
+                                            ৳{{ number_format($deliveryMin, 0) }} – ৳{{ number_format($deliveryMax, 0) }}
+                                        @endif
+                                    </span>
+                                    <span class="tea-spec-sub">{{ $shippingcharge->map(fn($c) => $c->name . ': ৳' . number_format($c->amount, 0))->implode(' • ') }}</span>
+                                @else
+                                    <span class="tea-spec-value">চেকআউটে নির্ধারিত</span>
+                                @endif
+                            </div>
+                        </div>
+
+                        <!-- Compact Short Description / Highlights -->
+                        @if (isset($details->short_des) && (!empty(trim(strip_tags($details->short_des))) || str_contains($details->short_des, '<img')))
                             <div class="tea-short-des">
-                                {!! $details->short_des !!}
+                                <div class="tea-short-des-body" id="shortDesBody">
+                                    {!! $details->short_des !!}
+                                </div>
+                                <button type="button" class="tea-short-des-toggle d-none" id="shortDesToggleBtn" aria-expanded="false">
+                                    আরও দেখুন ▾
+                                </button>
                             </div>
                         @endif
 
@@ -1634,6 +1769,11 @@
                                     </label>
                                     <div class="tea-weight-options">
                                         @foreach ($productsizes as $prosize)
+                                            @php
+                                                $sizeDisc = (isset($prosize->Discount) && $prosize->Discount > 0)
+                                                    ? (float) $prosize->Discount
+                                                    : max(0, (float) ($prosize->RegularPrice ?? 0) - (float) ($prosize->SalePrice ?? 0));
+                                            @endphp
                                             <div class="tea-weight-option">
                                                 <input type="radio"
                                                     id="f-option{{ $prosize->id }}"
@@ -1642,6 +1782,7 @@
                                                     class="select_product_size emptyalert"
                                                     data-regular="{{ $prosize->RegularPrice }}"
                                                     data-sale="{{ $prosize->SalePrice }}"
+                                                    data-discount="{{ $sizeDisc }}"
                                                     {{ $loop->first ? 'checked' : '' }}
                                                     required />
                                                 <label for="f-option{{ $prosize->id }}"
@@ -2014,11 +2155,17 @@
                 box.classList.add('d-none');
             }
         }
-        function setprice(delp, regp) {
+        function setprice(delp, regp, disc) {
             delp = parseFloat(delp) || 0;
             regp = parseFloat(regp) || 0;
+            var explicitDisc = parseFloat(disc);
+            var discountVal = (!isNaN(explicitDisc) && explicitDisc > 0)
+                ? Math.round(explicitDisc)
+                : (delp > regp ? Math.round(delp - regp) : 0);
 
             $('#regp').text(regp);
+            $('#spec_discounted_price').text('৳' + Math.round(regp).toLocaleString('en-US'));
+            $('#spec_discount').text('৳' + discountVal.toLocaleString('en-US'));
 
             if (delp > regp) {
                 var save = Math.round(delp - regp);
@@ -2149,6 +2296,32 @@
                     scrollTop: $("#reviews-section").offset().top - 90
                 }, 400);
             });
+
+            // Compact short description collapse/expand toggle
+            var $shortDesBody = $('#shortDesBody');
+            var $shortDesToggleBtn = $('#shortDesToggleBtn');
+            function syncShortDesToggle() {
+                if (!$shortDesBody.length || !$shortDesToggleBtn.length) return;
+                if ($shortDesBody.hasClass('is-expanded')) {
+                    $shortDesToggleBtn.removeClass('d-none');
+                    return;
+                }
+                var el = $shortDesBody[0];
+                if (el.scrollHeight > el.clientHeight + 4) {
+                    $shortDesBody.addClass('is-collapsible');
+                    $shortDesToggleBtn.removeClass('d-none');
+                } else {
+                    $shortDesBody.removeClass('is-collapsible');
+                    $shortDesToggleBtn.addClass('d-none');
+                }
+            }
+            syncShortDesToggle();
+            $(window).on('resize', syncShortDesToggle);
+            $shortDesToggleBtn.on('click', function() {
+                var expanded = $shortDesBody.toggleClass('is-expanded').hasClass('is-expanded');
+                $(this).attr('aria-expanded', expanded ? 'true' : 'false')
+                    .text(expanded ? 'কম দেখুন ▴' : 'আরও দেখুন ▾');
+            });
         });
 
         function setimg(indx) {
@@ -2179,8 +2352,9 @@
             $(document).on('change', '.select_product_size', function() {
                 var reg = $(this).data('regular');
                 var sale = $(this).data('sale');
+                var disc = $(this).data('discount');
                 if (typeof reg !== 'undefined' && typeof sale !== 'undefined') {
-                    setprice(reg, sale);
+                    setprice(reg, sale, disc);
                 }
                 var count = parseInt($('#getqty').val()) || 1;
                 checkStock(count);

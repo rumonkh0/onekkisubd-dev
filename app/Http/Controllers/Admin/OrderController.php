@@ -783,7 +783,7 @@ class OrderController extends Controller
         }
 
         // Initialize the query for orders with related shipping, order, status, customer, and product
-        $query = OrderDetails::with(['shipping', 'order.status', 'order.customer', 'order.user', 'product']);
+        $query = OrderDetails::with(['shipping', 'order.status', 'order.customer', 'order.user', 'order.orderdetails', 'product']);
 
         // Filter by order_status (defaults to Completed & Delivered: 6, 12, 13, and allows any status or all)
         if ($request->filled('order_status')) {
@@ -809,11 +809,14 @@ class OrderController extends Controller
             });
         }
 
-        // Apply keyword filter (searches product_name, invoice_id, customer name, customer phone, address)
+        // Apply keyword filter (searches product_name, product_code, invoice_id, customer name, customer phone, address)
         if ($request->keyword) {
             $keyword = $request->keyword;
             $query->where(function ($q) use ($keyword) {
                 $q->where('order_details.product_name', 'LIKE', '%' . $keyword . '%')
+                  ->orWhereHas('product', function ($pq) use ($keyword) {
+                      $pq->where('product_code', 'LIKE', '%' . $keyword . '%');
+                  })
                   ->orWhereHas('order', function ($oq) use ($keyword) {
                       $oq->where('invoice_id', 'LIKE', '%' . $keyword . '%');
                   })
@@ -849,9 +852,10 @@ class OrderController extends Controller
         $total_item = (int) (clone $query)->sum('order_details.qty');
         $total_sales = (float) (clone $query)->sum(\DB::raw('IFNULL(order_details.sale_price, 0) * order_details.qty'));
 
-        // Calculate discounts only for the filtered orders (prevents lifetime discount subtraction!)
+        // Calculate discounts and delivery fees only for the filtered orders (prevents double-counting across items)
         $matched_order_ids = (clone $query)->pluck('order_details.order_id')->unique();
         $discounts = (float) Order::whereIn('id', $matched_order_ids)->sum('discount');
+        $totalDeliveryFee = (float) Order::whereIn('id', $matched_order_ids)->sum('shipping_charge');
 
         $orderedQuery = $query->orderBy('order_details.created_at', 'DESC')
             ->orderBy('order_details.id', 'DESC');
@@ -864,10 +868,11 @@ class OrderController extends Controller
             : 20;
 
         $orders = $orderedQuery->paginate($perPage)->withQueryString();
+        $this->decorateOrderReportRows($orders);
 
         if ($isExcel) {
             $filename = 'Order-Report-' . now()->format('Y-m-d') . '.xls';
-            $html = "\xEF\xBB\xBF" . view('backEnd.reports.order_excel', compact('orders', 'users', 'order_statuses', 'totalPurchase', 'total_item', 'total_sales', 'discounts'))->render();
+            $html = "\xEF\xBB\xBF" . view('backEnd.reports.order_excel', compact('orders', 'users', 'order_statuses', 'totalPurchase', 'total_item', 'total_sales', 'discounts', 'totalDeliveryFee'))->render();
 
             return response($html, 200, [
                 'Content-Type' => 'application/vnd.ms-excel; charset=UTF-8',
@@ -880,7 +885,72 @@ class OrderController extends Controller
             ? 'backEnd.reports.order_print'
             : 'backEnd.reports.order';
 
-        return view($viewName, compact('orders', 'users', 'order_statuses', 'totalPurchase', 'total_item', 'total_sales', 'discounts'));
+        return view($viewName, compact('orders', 'users', 'order_statuses', 'totalPurchase', 'total_item', 'total_sales', 'discounts', 'totalDeliveryFee'));
+    }
+
+    /**
+     * Attach computed pricing, discount, delivery fee, and profit fields to order report rows.
+     */
+    private function decorateOrderReportRows($orders): void
+    {
+        $seenOrderIds = [];
+
+        foreach ($orders as $detail) {
+            $order = $detail->order;
+            $unitPurchase = ($detail->purchase_price && $detail->purchase_price > 0)
+                ? (float) $detail->purchase_price
+                : (float) ($detail->product->purchase_price ?? 0);
+            $unitSale = (float) ($detail->sale_price ?? 0);
+            $qty = (int) ($detail->qty ?? 1);
+            $itemTotal = $qty * $unitSale;
+            $itemPurchaseTotal = $qty * $unitPurchase;
+
+            $orderDiscount = $order ? (float) ($order->discount ?? 0) : 0.0;
+            $orderShipping = $order ? (float) ($order->shipping_charge ?? 0) : 0.0;
+            $orderItems = ($order && $order->orderdetails) ? $order->orderdetails : collect();
+            $detailCount = $orderItems->count();
+
+            if ($order && $detailCount > 1) {
+                $orderItemsSum = (float) $orderItems->sum(function ($d) {
+                    return (float) ($d->sale_price ?? 0) * (int) ($d->qty ?? 1);
+                });
+                $shareRatio = $orderItemsSum > 0 ? ($itemTotal / $orderItemsSum) : (1 / $detailCount);
+                $rowDiscount = round($orderDiscount * $shareRatio, 2);
+                $deliveryFee = !isset($seenOrderIds[$order->id]) ? $orderShipping : 0.0;
+            } else {
+                $rowDiscount = $orderDiscount;
+                $deliveryFee = $orderShipping;
+            }
+
+            if ($order) {
+                $seenOrderIds[$order->id] = true;
+            }
+
+            $discountedSalePrice = max(0, $itemTotal - $rowDiscount);
+            $grandTotal = $discountedSalePrice + $deliveryFee;
+
+            $detail->report_product_code = ($detail->product && $detail->product->product_code)
+                ? $detail->product->product_code
+                : 'N/A';
+            $detail->report_unit_purchase = $unitPurchase;
+            $detail->report_unit_sale = $unitSale;
+            $detail->report_qty = $qty;
+            $detail->report_item_total = $itemTotal;
+            $detail->report_discount = $rowDiscount;
+            $detail->report_discounted_sale = $discountedSalePrice;
+            $detail->report_delivery_fee = $deliveryFee;
+            $detail->report_grand_total = $grandTotal;
+            $detail->report_profit = $discountedSalePrice - $itemPurchaseTotal;
+            $detail->report_customer_name = $detail->shipping
+                ? $detail->shipping->name
+                : ($order && $order->customer ? $order->customer->name : 'N/A');
+            $detail->report_customer_phone = $detail->shipping
+                ? $detail->shipping->phone
+                : ($order && $order->customer ? $order->customer->phone : 'N/A');
+            $detail->report_customer_address = $detail->shipping
+                ? $detail->shipping->address
+                : ($order && $order->customer ? $order->customer->address : 'N/A');
+        }
     }
 
 

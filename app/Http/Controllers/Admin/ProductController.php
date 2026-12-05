@@ -80,9 +80,10 @@ class ProductController extends Controller
         $product->category_id = $request->category_id;
         $product->subcategory_id = $request->subcategory_id;
         $product->childcategory_id = $request->childcategory_id;
+        $prices = $this->resolveSingleProductPrices($request);
         $product->purchase_price = $request->purchase_price;
-        $product->old_price = $request->old_price;
-        $product->new_price = $request->new_price;
+        $product->old_price = $prices['old_price'];
+        $product->new_price = $prices['new_price'];
         if ($request->size && is_array($request->size) && count($request->size) > 0) {
             $product->stock = collect($request->size)->sum('quantity');
         } else {
@@ -393,9 +394,10 @@ class ProductController extends Controller
         } else {
             $product->childcategory_id = $request->childcategory_id;
         }
+        $prices = $this->resolveSingleProductPrices($request);
         $product->purchase_price = $request->purchase_price;
-        $product->old_price = $request->old_price;
-        $product->new_price = $request->new_price;
+        $product->old_price = $prices['old_price'];
+        $product->new_price = $prices['new_price'];
         if ($request->size && is_array($request->size) && count($request->size) > 0) {
             $product->stock = collect($request->size)->sum('quantity');
         } else {
@@ -612,5 +614,24 @@ class ProductController extends Controller
         }
         Product::whereIn('id', $ids)->update(['status' => $request->status]);
         return response()->json(['status' => 'success', 'message' => 'Product status change successfully']);
+    }
+
+    /**
+     * Resolve old_price and discounted new_price for single-price products.
+     */
+    private function resolveSingleProductPrices(Request $request): array
+    {
+        $oldPrice = $request->old_price;
+        $newPrice = $request->new_price;
+
+        if (($newPrice === null || $newPrice === '') && is_numeric($oldPrice)) {
+            $discount = is_numeric($request->discount) ? max(0, (float) $request->discount) : 0;
+            $newPrice = max(0, (float) $oldPrice - $discount);
+        }
+
+        return [
+            'old_price' => $oldPrice,
+            'new_price' => $newPrice,
+        ];
     }
 }

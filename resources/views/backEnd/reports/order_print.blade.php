@@ -169,11 +169,15 @@
                 <th>Customer</th>
                 <th>Phone</th>
                 <th>Address</th>
+                <th>Product Code</th>
                 <th>Product Name</th>
                 <th class="text-center">Qty</th>
                 <th class="text-end">Purchase</th>
                 <th class="text-end">Sale Price</th>
-                <th class="text-end">Item Total</th>
+                <th class="text-end">Discount</th>
+                <th class="text-end">Discounted Sale Price</th>
+                <th class="text-end">Delivery Fee</th>
+                <th class="text-end">Grand Total</th>
                 <th class="text-end">Profit</th>
                 <th class="text-center">Status</th>
                 <th class="text-center">Order Type</th>
@@ -183,59 +187,56 @@
             @forelse ($orders as $value)
                 @php
                     $order = $value->order;
-                    $unitPurchase = ($value->purchase_price && $value->purchase_price > 0)
-                        ? (float) $value->purchase_price
-                        : (float) ($value->product->purchase_price ?? 0);
-                    $unitSale = (float) ($value->sale_price ?? 0);
-                    $qty = (int) ($value->qty ?? 1);
-                    $itemTotal = $qty * $unitSale;
-                    $itemPurchaseTotal = $qty * $unitPurchase;
-                    $itemProfit = $itemTotal - $itemPurchaseTotal;
-                    $customerName = $value->shipping ? $value->shipping->name : ($order && $order->customer ? $order->customer->name : 'N/A');
-                    $customerPhone = $value->shipping ? $value->shipping->phone : ($order && $order->customer ? $order->customer->phone : 'N/A');
-                    $customerAddress = $value->shipping ? $value->shipping->address : ($order && $order->customer ? $order->customer->address : 'N/A');
                     $statusName = ($order && $order->status) ? $order->status->name : 'Unknown';
                 @endphp
                 <tr>
                     <td>{{ $loop->iteration }}</td>
                     <td class="fw-bold">{{ $order ? '#' . $order->invoice_id : 'N/A' }}</td>
                     <td>{{ $value->created_at ? $value->created_at->format('d M, Y') : ($order && $order->created_at ? $order->created_at->format('d M, Y') : '') }}</td>
-                    <td>{{ $customerName }}</td>
-                    <td>{{ $customerPhone }}</td>
-                    <td>{{ Str::limit($customerAddress, 45) }}</td>
+                    <td>{{ $value->report_customer_name }}</td>
+                    <td>{{ $value->report_customer_phone }}</td>
+                    <td>{{ Str::limit($value->report_customer_address, 45) }}</td>
+                    <td>{{ $value->report_product_code }}</td>
                     <td>
                         {{ $value->product_name }}
                         @if($value->product_size || $value->product_color)
                             <br><small>{{ implode(' / ', array_filter([$value->product_size, $value->product_color])) }}</small>
                         @endif
                     </td>
-                    <td class="text-center fw-bold">{{ $qty }}</td>
-                    <td class="text-end">৳{{ number_format($unitPurchase, 2) }}</td>
-                    <td class="text-end">৳{{ number_format($unitSale, 2) }}</td>
-                    <td class="text-end fw-bold">৳{{ number_format($itemTotal, 2) }}</td>
-                    <td class="text-end fw-bold">৳{{ number_format($itemProfit, 2) }}</td>
+                    <td class="text-center fw-bold">{{ $value->report_qty }}</td>
+                    <td class="text-end">৳{{ number_format($value->report_unit_purchase, 2) }}</td>
+                    <td class="text-end">৳{{ number_format($value->report_unit_sale, 2) }}</td>
+                    <td class="text-end">৳{{ number_format($value->report_discount, 2) }}</td>
+                    <td class="text-end fw-bold">৳{{ number_format($value->report_discounted_sale, 2) }}</td>
+                    <td class="text-end">৳{{ number_format($value->report_delivery_fee, 2) }}</td>
+                    <td class="text-end fw-bold">৳{{ number_format($value->report_grand_total, 2) }}</td>
+                    <td class="text-end fw-bold">৳{{ number_format($value->report_profit, 2) }}</td>
                     <td class="text-center">{{ $statusName }}</td>
                     <td class="text-center">{{ $order && $order->order_type ? ucfirst($order->order_type) : 'Online' }}</td>
                 </tr>
             @empty
                 <tr>
-                    <td colspan="14" class="text-center">No order records found matching the specified criteria.</td>
+                    <td colspan="18" class="text-center">No order records found matching the specified criteria.</td>
                 </tr>
             @endforelse
         </tbody>
         <tfoot>
             <tr class="tfoot-total">
-                <th colspan="7" class="text-end">Total Items Sold:</th>
+                <th colspan="8" class="text-end">Total Items Sold:</th>
                 <th class="text-center">{{ number_format($total_item) }}</th>
                 <th class="text-end">Cost: ৳{{ number_format($totalPurchase, 2) }}</th>
-                <th colspan="2" class="text-end">Gross Sales: ৳{{ number_format($total_sales, 2) }}</th>
-                <th colspan="3" class="text-center">Discount: ৳{{ number_format($discounts, 2) }}</th>
+                <th class="text-end">Gross: ৳{{ number_format($total_sales, 2) }}</th>
+                <th class="text-end">৳{{ number_format($discounts, 2) }}</th>
+                <th class="text-end">৳{{ number_format($total_sales - $discounts, 2) }}</th>
+                <th class="text-end">৳{{ number_format($totalDeliveryFee ?? 0, 2) }}</th>
+                <th class="text-end">৳{{ number_format(($total_sales - $discounts) + ($totalDeliveryFee ?? 0), 2) }}</th>
+                <th colspan="3"></th>
             </tr>
             <tr class="tfoot-net">
-                <th colspan="8" class="text-end">Net Sales (Revenue):</th>
-                <th colspan="3">৳{{ number_format($total_sales - $discounts, 2) }}</th>
+                <th colspan="9" class="text-end">Net Sales (Revenue):</th>
+                <th colspan="4">৳{{ number_format($total_sales - $discounts, 2) }}</th>
                 <th colspan="2" class="text-end">Total Net Profit:</th>
-                <th class="text-center">৳{{ number_format($total_sales - $totalPurchase - $discounts, 2) }}</th>
+                <th colspan="3" class="text-center">৳{{ number_format($total_sales - $totalPurchase - $discounts, 2) }}</th>
             </tr>
         </tfoot>
     </table>

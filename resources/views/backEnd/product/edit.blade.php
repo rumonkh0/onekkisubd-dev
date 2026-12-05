@@ -163,7 +163,12 @@
                         </div>
                         <!-- col end -->
 
-                        <div class="col-sm-4">
+                        @php
+                            $initialSingleDiscount = ($edit_data->old_price && $edit_data->old_price > ($edit_data->new_price ?? 0))
+                                ? ($edit_data->old_price - ($edit_data->new_price ?? 0))
+                                : 0;
+                        @endphp
+                        <div class="col-sm-3">
                             <div class="form-group mb-3">
                                 <label for="purchase_price" class="form-label">Purchase Price </label>
                                 <input type="text"
@@ -178,9 +183,9 @@
                             </div>
                         </div>
                         <!-- col-end -->
-                        <div class="col-sm-4">
+                        <div class="col-sm-3">
                             <div class="form-group mb-3">
-                                <label for="old_price" class="form-label">Old Price *</label>
+                                <label for="old_price" class="form-label">Regular Price (Old Price) *</label>
                                 <input type="text" class="form-control @error('old_price') is-invalid @enderror"
                                     name="old_price" value="{{ $edit_data->old_price }}" id="old_price" />
                                 @error('old_price')
@@ -191,9 +196,17 @@
                             </div>
                         </div>
                         <!-- col-end -->
-                        <div class="col-sm-4">
+                        <div class="col-sm-3">
                             <div class="form-group mb-3">
-                                <label for="new_price" class="form-label">New Price *</label>
+                                <label for="single_discount" class="form-label">Discount (TK)</label>
+                                <input type="number" step="any" min="0" class="form-control"
+                                    name="discount" value="{{ $initialSingleDiscount }}" id="single_discount" placeholder="0" />
+                            </div>
+                        </div>
+                        <!-- col-end -->
+                        <div class="col-sm-3">
+                            <div class="form-group mb-3">
+                                <label for="new_price" class="form-label">Discounted Sale Price *</label>
                                 <input type="text" class="form-control @error('new_price') is-invalid @enderror"
                                     name="new_price" value="{{ $edit_data->new_price }}" id="new_price" required />
                                 @error('new_price')
@@ -415,11 +428,15 @@
                                                     <th>Quantity</th>
                                                     <th>Regular Price</th>
                                                     <th>Discount</th>
+                                                    <th>Discounted Sale Price</th>
                                                     <th></th>
                                                 </tr>
                                             </thead>
                                             <tbody>
                                                 @foreach ($sizes as $size)
+                                                    @php
+                                                        $rowSalePrice = $size->SalePrice ?? max(0, ($size->RegularPrice ?? 0) - ($size->Discount ?? 0));
+                                                    @endphp
                                                     <tr>
                                                         <td><input type="hidden" id="sID"
                                                                 style="width:80px;border: none;color: black;"
@@ -443,6 +460,11 @@
                                                                 class="form-control" style="width:100px;float:left;">
                                                             <span id="taka">TK</span>
                                                         </td>
+                                                        <td><input type="number"
+                                                                value="{{ $rowSalePrice }}"
+                                                                class="form-control sale-price-input" style="width:100px;float:left;">
+                                                            <span id="taka">TK</span>
+                                                        </td>
                                                         <td><button type="button"
                                                                 class="btn btn-sm btn-danger sdelete-btn"><i
                                                                     class="fa fa-trash"></i></button></td>
@@ -459,7 +481,7 @@
                                                         </select>
                                                     </td>
                                                     --}}
-                                                    <td colspan="6" class="text-start p-2">
+                                                    <td colspan="7" class="text-start p-2">
                                                         <button type="button" class="btn btn-primary btn-sm" id="addSizeRowBtn">
                                                             <i class="fa fa-plus"></i> Add Size / Weight Manually
                                                         </button>
@@ -744,6 +766,7 @@
             formData.append('brand_id', brand_id.val());
             formData.append('purchase_price', purchase_price.val());
             formData.append('old_price', old_price.val());
+            formData.append('discount', $("#single_discount").val() || 0);
             formData.append('new_price', new_price.val());
             formData.append('stock', stock.val());
             formData.append('pro_unit', pro_unit.val());
@@ -942,6 +965,51 @@
         $(document).on('input change', '#sizeTable input[name="quantity"], #sizeTable #quantity', syncStockFromSizes);
         syncStockFromSizes();
 
+        function syncSingleFromDiscount() {
+            var oldVal = parseFloat($('#old_price').val());
+            var discVal = parseFloat($('#single_discount').val()) || 0;
+            if (!isNaN(oldVal)) {
+                $('#new_price').val(Math.max(0, oldVal - discVal));
+            }
+        }
+
+        function syncSingleDiscountFromNewPrice() {
+            var oldVal = parseFloat($('#old_price').val());
+            var newVal = parseFloat($('#new_price').val());
+            if (!isNaN(oldVal) && !isNaN(newVal)) {
+                $('#single_discount').val(Math.max(0, oldVal - newVal));
+            } else if (!isNaN(newVal)) {
+                $('#single_discount').val(0);
+            }
+        }
+
+        $('#single_discount').on('input change', syncSingleFromDiscount);
+        $('#old_price').on('input change', function() {
+            if ($('#single_discount').val() !== '') {
+                syncSingleFromDiscount();
+            } else {
+                syncSingleDiscountFromNewPrice();
+            }
+        });
+        $('#new_price').on('input change', syncSingleDiscountFromNewPrice);
+
+        function syncRowSalePrice($row) {
+            var reg = parseFloat($row.find('input[name="RegularPrice"]').val()) || 0;
+            var disc = parseFloat($row.find('input[name="Discount"]').val()) || 0;
+            $row.find('.sale-price-input').val(Math.max(0, reg - disc));
+        }
+
+        $(document).on('input change', '#sizeTable input[name="RegularPrice"], #sizeTable input[name="Discount"]', function() {
+            syncRowSalePrice($(this).closest('tr'));
+        });
+
+        $(document).on('input change', '#sizeTable .sale-price-input', function() {
+            var $row = $(this).closest('tr');
+            var reg = parseFloat($row.find('input[name="RegularPrice"]').val()) || 0;
+            var sale = parseFloat($(this).val()) || 0;
+            $row.find('input[name="Discount"]').val(Math.max(0, reg - sale));
+        });
+
         $("#addSizeRowBtn").on("click", function() {
             $("#sizeTable tbody").append(
                 "<tr>" +
@@ -950,6 +1018,7 @@
                 '<td><input type="number" name="quantity" id="quantity" class="form-control" style="width:100px;float:left;" placeholder="Qty" value="1"></td>' +
                 '<td><input type="number" name="RegularPrice" id="RegularPrice" class="form-control" style="width:100px;float:left;" placeholder="Price"><span id="taka">TK</span></td>' +
                 '<td><input type="number" name="Discount" id="Discount" class="form-control" style="width:100px;float:left;" placeholder="0" value="0"><span id="taka">TK</span></td>' +
+                '<td><input type="number" class="form-control sale-price-input" style="width:100px;float:left;" placeholder="Sale Price" value="0"><span id="taka">TK</span></td>' +
                 '<td><button type="button" class="btn btn-sm btn-danger sdelete-btn"><i class="fa fa-trash"></i></button></td>\n' +
                 "</tr>"
             );
